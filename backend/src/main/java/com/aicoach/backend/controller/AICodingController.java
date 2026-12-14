@@ -1,4 +1,3 @@
-
 package com.aicoach.backend.controller;
 
 import com.aicoach.backend.service.AICodingService;
@@ -6,7 +5,9 @@ import com.aicoach.backend.service.AICodingService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/problems")
@@ -17,6 +18,7 @@ public class AICodingController {
 
     public AICodingController(
             AICodingService aiCodingService) {
+
         this.aiCodingService = aiCodingService;
     }
 
@@ -28,23 +30,29 @@ public class AICodingController {
             String action) {
     }
 
+    private Long requireUser(
+            HttpServletRequest request) {
+
+        HttpSession session = request.getSession(false);
+
+        if (session == null ||
+                !(session.getAttribute("USER_ID") instanceof Long userId)) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.UNAUTHORIZED,
+                    "로그인이 필요합니다.");
+        }
+
+        return userId;
+    }
+
     @PostMapping("/{id}/ai-code")
     public AICodingService.AICodeResult generateCode(
             @PathVariable Long id,
             @RequestBody AICodeRequest request,
             HttpServletRequest servletRequest) {
 
-        HttpSession session = servletRequest.getSession(false);
-
-        Long userId = null;
-
-        if (session != null) {
-            Object value = session.getAttribute("USER_ID");
-
-            if (value instanceof Long idValue) {
-                userId = idValue;
-            }
-        }
+        Long userId = requireUser(servletRequest);
 
         return aiCodingService.generate(
                 id,

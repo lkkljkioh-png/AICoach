@@ -52,6 +52,9 @@ export default function AICodingWorkspace({
     // =====================================
 
     const [proposal, setProposal] = useState(null);
+    const [evaluation, setEvaluation] = useState(null);
+    const [evaluationFeedback, setEvaluationFeedback] =
+        useState("");
 
     const [reviewed, setReviewed] = useState(false);
     const [applied, setApplied] = useState(false);
@@ -110,35 +113,49 @@ export default function AICodingWorkspace({
 
         // 이전 제안 초기화
         setProposal(null);
+        setEvaluation(null);
+        setEvaluationFeedback("");
         setReviewed(false);
         setApplied(false);
 
         try {
 
-            const result = await requestAICode({
-                problemId,
-                language,
+            if (!result) {
+                throw new Error(
+                    "AI 응답을 받아오지 못했습니다."
+                );
+            }
 
-                instruction: submittedInstruction,
+            // 프롬프트 평가 결과 저장
+            if (action === "generate") {
 
-                // 디버깅 요청에만 현재 코드를 전달
-                currentCode:
-                    action === "debug"
-                        ? (currentCode || "")
-                        : "",
+                if (!result.evaluation) {
+                    throw new Error(
+                        "프롬프트 평가 결과가 없습니다."
+                    );
+                }
 
-                // 디버깅 요청에만 실행 결과를 전달
-                judgeOutput:
-                    action === "debug"
-                        ? (
-                            judgeResult?.output ||
-                            runResult?.output ||
-                            ""
-                        )
-                        : "",
+                setEvaluation(result.evaluation);
 
-                action,
-            });
+                setEvaluationFeedback(
+                    result.explanation || ""
+                );
+
+                // 코드 생성이 제한된 경우 정상 종료
+                if (!result.evaluation.canGenerate) {
+                    return;
+                }
+            }
+
+            // 코드 생성 허용 상태에서만 코드 검증
+            if (
+                typeof result.code !== "string" ||
+                !result.code.trim()
+            ) {
+                throw new Error(
+                    "AI가 유효한 코드를 반환하지 않았습니다."
+                );
+            }
 
             if (
                 !result ||
@@ -449,6 +466,125 @@ export default function AICodingWorkspace({
 
                 편집기에 적용하면 숨김
             ========================= */}
+            {evaluation && (
+
+                <div
+                    className="ai-prompt-evaluation"
+                    aria-live="polite"
+                >
+
+                    <div className="ai-prompt-evaluation-header">
+
+                        <div>
+                            <span className="ai-prompt-caption">
+                                AI 프롬프트 역량
+                            </span>
+
+                            <h3>요구사항 분석 결과</h3>
+                        </div>
+
+                        <span
+                            className={
+                                `ai-prompt-status ${evaluation.canGenerate
+                                    ? "ready"
+                                    : "blocked"
+                                }`
+                            }
+                        >
+                            {{
+                                CLARIFY: "보완 필요",
+                                HINT: "힌트 제공",
+                                READY: "코드 생성 가능",
+                                EXCELLENT: "우수한 요청",
+                            }[evaluation.status]}
+                        </span>
+
+                    </div>
+
+                    <div className="ai-prompt-total">
+
+                        <strong>
+                            {evaluation.totalScore}
+                        </strong>
+
+                        <span>/ 100점</span>
+
+                    </div>
+
+                    <progress
+                        className="ai-prompt-progress"
+                        value={evaluation.totalScore}
+                        max={100}
+                    />
+
+                    <div className="ai-prompt-criteria">
+
+                        {evaluation.criteria.map((item) => (
+
+                            <div
+                                className="ai-prompt-criterion"
+                                key={item.key}
+                            >
+
+                                <div className="ai-prompt-criterion-header">
+
+                                    <strong>{item.label}</strong>
+
+                                    <span>
+                                        {item.score} / {item.maxScore}
+                                    </span>
+
+                                </div>
+
+                                <progress
+                                    value={item.score}
+                                    max={item.maxScore}
+                                />
+
+                                <p>{item.reason}</p>
+
+                            </div>
+
+                        ))}
+
+                    </div>
+
+                    {!evaluation.canGenerate && (
+
+                        <div className="ai-prompt-feedback">
+
+                            <h4>AI 코치의 피드백</h4>
+
+                            <p>{evaluationFeedback}</p>
+
+                            {evaluation.questions?.length > 0 && (
+
+                                <ul>
+
+                                    {evaluation.questions.map(
+                                        (question, index) => (
+                                            <li key={index}>
+                                                {question}
+                                            </li>
+                                        )
+                                    )}
+
+                                </ul>
+
+                            )}
+
+                            <p className="ai-prompt-caption">
+                                위 내용을 참고하여 프롬프트를
+                                수정한 후 다시 요청해 보세요.
+                            </p>
+
+                        </div>
+
+                    )}
+
+                </div>
+
+            )}
 
             {proposal && !applied && (
 

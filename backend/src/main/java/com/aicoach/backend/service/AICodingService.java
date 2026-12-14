@@ -21,6 +21,7 @@ import java.util.Map;
 public class AICodingService {
 
     private final ProblemService problemService;
+    private final AIRateLimitService rateLimitService;
     private final RestClient client;
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -32,8 +33,12 @@ public class AICodingService {
 
     private static final List<String> LANGUAGES = List.of("Python", "JavaScript", "Java", "C", "C++");
 
-    public AICodingService(ProblemService problemService) {
+    public AICodingService(
+            ProblemService problemService,
+            AIRateLimitService rateLimitService) {
+
         this.problemService = problemService;
+        this.rateLimitService = rateLimitService;
 
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
 
@@ -63,7 +68,7 @@ public class AICodingService {
         // 요청 검증
         // =====================================
 
-        if (!LANGUAGES.contains(language)) {
+        if (language == null || !LANGUAGES.contains(language)) {
             throw badRequest("지원하지 않는 언어입니다.");
         }
 
@@ -108,6 +113,10 @@ public class AICodingService {
         ProblemEntity problem = problemService.getProblem(
                 problemId,
                 userId);
+
+        rateLimitService.checkAndConsume(
+                userId,
+                AIRateLimitService.Feature.CODE);
 
         // =====================================
         // 학습 목적에 따른 Gemini 지시문

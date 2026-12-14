@@ -300,3 +300,165 @@
         flex: 1 1 140px;
     }
 }
+
+/* 프롬프트 평가 */
+
+.ai-prompt-evaluation {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding: 22px;
+    margin-top: 16px;
+    border: 1px solid #cbd5e1;
+    border-radius: 14px;
+    background: #f8fafc;
+    color: #0f172a;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.ai-prompt-evaluation-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.ai-prompt-evaluation-header h3 {
+    font-size: 17px;
+    margin: 4px 0 0;
+}
+
+.ai-prompt-caption {
+    font-size: 12px;
+    color: #64748b;
+    line-height: 1.6;
+}
+
+.ai-prompt-status {
+    padding: 6px 11px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 700;
+}
+
+.ai-prompt-status.ready {
+    background: #dcfce7;
+    color: #166534;
+}
+
+.ai-prompt-status.blocked {
+    background: #fef3c7;
+    color: #92400e;
+}
+
+.ai-prompt-total {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+}
+
+.ai-prompt-total strong {
+    font-size: 40px;
+    line-height: 1;
+    letter-spacing: -2px;
+    color: #2563eb;
+}
+
+.ai-prompt-total span {
+    font-size: 14px;
+    color: #64748b;
+}
+
+.ai-prompt-evaluation progress {
+    display: block;
+    width: 100%;
+    height: 6px;
+    border: none;
+    border-radius: 6px;
+    overflow: hidden;
+    appearance: none;
+}
+
+.ai-prompt-evaluation progress::-webkit-progress-bar {
+    background: #e2e8f0;
+    border-radius: 6px;
+}
+
+.ai-prompt-evaluation progress::-webkit-progress-value {
+    background: #2563eb;
+    border-radius: 6px;
+}
+
+.ai-prompt-evaluation progress::-moz-progress-bar {
+    background: #2563eb;
+    border-radius: 6px;
+}
+
+.ai-prompt-criteria {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+}
+
+.ai-prompt-criterion {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+}
+
+.ai-prompt-criterion-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+}
+
+.ai-prompt-criterion-header span {
+    color: #475569;
+    font-variant-numeric: tabular-nums;
+}
+
+.ai-prompt-criterion p {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.7;
+    color: #64748b;
+}
+
+.ai-prompt-feedback {
+    padding: 16px;
+    border: 1px solid #dbeafe;
+    border-radius: 10px;
+    background: #eff6ff;
+}
+
+.ai-prompt-feedback h4 {
+    margin: 0 0 10px;
+    color: #1e40af;
+    font-size: 14px;
+}
+
+.ai-prompt-feedback p,
+.ai-prompt-feedback li {
+    font-size: 13px;
+    line-height: 1.7;
+}
+
+.ai-prompt-feedback ul {
+    margin: 12px 0;
+    padding-left: 20px;
+}
+
+@media (max-width: 768px) {
+    .ai-prompt-evaluation {
+        padding: 16px;
+        gap: 14px;
+    }
+
+    .ai-prompt-total strong {
+        font-size: 32px;
+    }
+}
