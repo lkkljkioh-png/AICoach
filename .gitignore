@@ -21,3 +21,17 @@ dist/
 # Database backups
 *.sql.gz
 *.sql.bak
+
+# QA temporary files
+AICoach-QA-initial/
+frontend/playwright-report/
+frontend/qa-report/
+frontend/qa-results/
+frontend/test-results/
+frontend/playwright/.auth/
+
+# Security
+cookies.txt
+.env
+.env.*
+!.env.example
