@@ -9,7 +9,6 @@ import com.aicoach.backend.repository.ProblemRepository;
 import com.aicoach.backend.repository.ProblemTestCaseRepository;
 import com.aicoach.backend.repository.SubmissionRepository;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,14 +23,16 @@ public class PersonalizedProblemService {
 
     public static final int MAX_PERSONAL_PROBLEMS = 30;
 
-    @Value("${AICOACH_ADMIN_EMAIL:}")
-    private String adminEmail;
-
     private final AuthService authService;
+
     private final AIProblemStorageService storageService;
+
     private final PersonalProblemOwnerRepository ownerRepository;
+
     private final ProblemRepository problemRepository;
+
     private final ProblemTestCaseRepository testCaseRepository;
+
     private final SubmissionRepository submissionRepository;
 
     public PersonalizedProblemService(
@@ -50,18 +51,19 @@ public class PersonalizedProblemService {
         this.authService = authService;
     }
 
-    // 관리자 계정 확인
+    // ==========================================
+    // DB 기반 관리자 권한 확인
+    // ==========================================
+
     public boolean isAdmin(Long userId) {
 
-        if (adminEmail == null || adminEmail.isBlank()) {
-            return false;
-        }
-
-        return adminEmail.trim().equalsIgnoreCase(
-                authService.getUser(userId).email());
+        return authService.isAdmin(userId);
     }
 
+    // ==========================================
     // 개인 문제 저장 한도 확인
+    // ==========================================
+
     @Transactional(readOnly = true)
     public void checkProblemLimit(Long userId) {
 
@@ -74,6 +76,7 @@ public class PersonalizedProblemService {
                 .countByUserIdAndArchivedFalse(userId);
 
         if (count >= MAX_PERSONAL_PROBLEMS) {
+
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "개인 AI 문제는 최대 30개까지 보관할 수 있습니다. "
@@ -81,16 +84,22 @@ public class PersonalizedProblemService {
         }
     }
 
+    // ==========================================
     // Docker 검증 및 개인 문제 저장
+    // ==========================================
+
     @Transactional
     public AIProblemStorageService.SaveResponse save(
             Long userId,
             AIProblemGenerationService.GeneratedProblem problem) {
 
+        // 저장 전 한도 재확인
         checkProblemLimit(userId);
 
+        // 다국어 Docker 검증 및 문제 저장
         AIProblemStorageService.SaveResponse saved = storageService.saveVerifiedProblem(problem);
 
+        // 개인 문제 소유권 등록
         ownerRepository.save(
                 new PersonalProblemOwner(
                         saved.problemId(),
@@ -99,16 +108,22 @@ public class PersonalizedProblemService {
         return saved;
     }
 
-    // 개인 문제 및 풀이 상태 조회
+    // ==========================================
+    // 개인 문제 목록 및 풀이 상태 조회
+    // ==========================================
+
     @Transactional(readOnly = true)
-    public List<PersonalProblemResponse> getMyProblems(Long userId) {
+    public List<PersonalProblemResponse> getMyProblems(
+            Long userId) {
 
         List<SubmissionEntity> submissions = submissionRepository
-                .findByUserIdOrderBySubmittedAtDescIdDesc(userId);
+                .findByUserIdOrderBySubmittedAtDescIdDesc(
+                        userId);
 
         Map<Long, List<SubmissionEntity>> submissionsByProblem = submissions.stream()
-                .collect(Collectors.groupingBy(
-                        SubmissionEntity::getProblemId));
+                .collect(
+                        Collectors.groupingBy(
+                                SubmissionEntity::getProblemId));
 
         return ownerRepository
                 .findByUserIdOrderByProblemIdDesc(userId)
@@ -130,23 +145,32 @@ public class PersonalizedProblemService {
                     int total = history.size();
 
                     long accepted = history.stream()
-                            .filter(item -> "ACCEPTED".equals(item.getStatus()))
+                            .filter(item -> "ACCEPTED".equals(
+                                    item.getStatus()))
                             .count();
 
+                    // 문제 풀이 상태 계산
                     String solveStatus;
 
                     if (accepted > 0) {
+
                         solveStatus = "SOLVED";
+
                     } else if (total > 0) {
+
                         solveStatus = "IN_PROGRESS";
+
                     } else {
+
                         solveStatus = "NOT_STARTED";
                     }
 
+                    // 정답률 계산
                     double accuracy = total == 0
                             ? 0.0
                             : Math.round(
-                                    accepted * 1000.0 / total) / 10.0;
+                                    accepted * 1000.0 / total)
+                                    / 10.0;
 
                     return new PersonalProblemResponse(
                             problem.getId(),
@@ -164,54 +188,78 @@ public class PersonalizedProblemService {
                 .toList();
     }
 
+    // ==========================================
     // 개인 문제 보관
+    // ==========================================
+
     @Transactional
-    public void archiveProblem(Long userId, Long problemId) {
+    public void archiveProblem(
+            Long userId,
+            Long problemId) {
 
         PersonalProblemOwner owner = findOwnedProblem(userId, problemId);
 
+        // 이미 보관된 문제라면 기존 상태 유지
         if (owner.isArchived()) {
             return;
         }
 
         owner.setArchived(true);
+
         ownerRepository.save(owner);
     }
 
-    // 보관된 문제 복원
+    // ==========================================
+    // 보관된 개인 문제 복원
+    // ==========================================
+
     @Transactional
-    public void restoreProblem(Long userId, Long problemId) {
+    public void restoreProblem(
+            Long userId,
+            Long problemId) {
 
         PersonalProblemOwner owner = findOwnedProblem(userId, problemId);
 
+        // 이미 활성 상태라면 기존 상태 유지
         if (!owner.isArchived()) {
             return;
         }
 
+        // 복원 전 저장 한도 확인
         checkProblemLimit(userId);
 
         owner.setArchived(false);
+
         ownerRepository.save(owner);
     }
 
+    // ==========================================
     // 개인 문제 소유권 확인
+    // ==========================================
+
     private PersonalProblemOwner findOwnedProblem(
             Long userId,
             Long problemId) {
 
         return ownerRepository
-                .findByProblemIdAndUserId(problemId, userId)
+                .findByProblemIdAndUserId(
+                        problemId,
+                        userId)
                 .orElseThrow(() -> new ResponseStatusException(
                         HttpStatus.NOT_FOUND,
                         "본인의 개인 문제를 찾을 수 없습니다."));
     }
 
+    // ==========================================
     // 제출 이력이 없는 개인 문제 삭제
+    // ==========================================
+
     @Transactional
     public void deleteMyProblem(
             Long userId,
             Long problemId) {
 
+        // 본인 소유 문제인지 확인
         findOwnedProblem(userId, problemId);
 
         ProblemEntity problem = problemRepository
@@ -220,25 +268,39 @@ public class PersonalizedProblemService {
                         HttpStatus.NOT_FOUND,
                         "문제를 찾을 수 없습니다."));
 
+        // 공개된 문제는 삭제 불가
         if (problem.isPublished()) {
+
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "공개된 문제는 삭제할 수 없습니다.");
         }
 
-        long submissionCount = submissionRepository.countByProblemId(problemId);
+        // 제출 이력 확인
+        long submissionCount = submissionRepository
+                .countByProblemId(problemId);
 
         if (submissionCount > 0) {
+
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "제출 이력이 있는 문제는 삭제할 수 없습니다. "
                             + "대신 보관함 기능을 이용해 주세요.");
         }
 
+        // 테스트케이스 삭제
         testCaseRepository.deleteByProblemId(problemId);
+
+        // 문제 소유권 삭제
         ownerRepository.deleteById(problemId);
+
+        // 문제 삭제
         problemRepository.delete(problem);
     }
+
+    // ==========================================
+    // 개인 문제 응답 객체
+    // ==========================================
 
     public record PersonalProblemResponse(
             Long id,

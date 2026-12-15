@@ -14,7 +14,6 @@ import java.util.Set;
 
 @RestController
 @RequestMapping("/api/qa")
-@CrossOrigin(origins = "http://localhost:5173", allowCredentials = "true")
 public class QaController {
 
     private final JdbcTemplate jdbcTemplate;

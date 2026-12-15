@@ -15,7 +15,6 @@ import java.util.Set;
 
 @RestController
 @RequestMapping("/api/problems")
-@CrossOrigin(origins = "http://localhost:5173", allowCredentials = "true")
 public class JudgeController {
 
     private static final String SESSION_USER_ID = "USER_ID";

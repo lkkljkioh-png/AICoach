@@ -12,7 +12,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/learning/dashboard")
-@CrossOrigin(origins = "http://localhost:5173", allowCredentials = "true")
 public class LearningDashboardController {
 
     private static final String SESSION_USER_ID = "USER_ID";

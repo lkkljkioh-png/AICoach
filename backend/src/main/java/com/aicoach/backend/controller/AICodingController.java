@@ -11,7 +11,6 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/problems")
-@CrossOrigin(origins = "http://localhost:5173", allowCredentials = "true")
 public class AICodingController {
 
     private final AICodingService aiCodingService;

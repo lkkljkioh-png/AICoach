@@ -21,6 +21,7 @@ public class AIFeedbackService {
     private final ProblemService problemService;
     private final RestClient client;
     private final ObjectMapper mapper = new ObjectMapper();
+    private final AIRateLimitService rateLimitService;
 
     @Value("${GEMINI_API_KEY:}")
     private String apiKey;
@@ -28,8 +29,12 @@ public class AIFeedbackService {
     @Value("${GEMINI_MODEL:gemini-3.5-flash}")
     private String model;
 
-    public AIFeedbackService(ProblemService problemService) {
+    public AIFeedbackService(
+            ProblemService problemService,
+            AIRateLimitService rateLimitService) {
+
         this.problemService = problemService;
+        this.rateLimitService = rateLimitService;
 
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
 
@@ -74,6 +79,10 @@ public class AIFeedbackService {
         ProblemEntity problem = problemService.getProblem(
                 problemId,
                 userId);
+
+        rateLimitService.checkAndConsume(
+                userId,
+                AIRateLimitService.Feature.FEEDBACK);
 
         String prompt = """
                                 당신은 AICoach의 한국어 프로그래밍 튜터입니다.
@@ -154,6 +163,12 @@ public class AIFeedbackService {
 
             Map<?, ?> response = mapper.readValue(rawResponse, Map.class);
 
+            if (response == null) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_GATEWAY,
+                        "Gemini 응답 형식이 올바르지 않습니다.");
+            }
+
             String feedback = extractText(response);
 
             if (feedback.isBlank()) {
@@ -176,12 +191,12 @@ public class AIFeedbackService {
 
             System.err.println(
                     "[Gemini] HTTP 오류: " + status);
-            System.err.println(
-                    e.getResponseBodyAsString());
 
             throw new ResponseStatusException(
-                    HttpStatus.BAD_GATEWAY,
-                    "Gemini API 오류 (HTTP " + status + ")",
+                    status == 429 || status == 503
+                            ? HttpStatus.SERVICE_UNAVAILABLE
+                            : HttpStatus.BAD_GATEWAY,
+                    "AI 분석 서비스 요청에 실패했습니다.",
                     e);
 
         } catch (ResponseStatusException e) {
@@ -200,11 +215,12 @@ public class AIFeedbackService {
         } catch (Exception e) {
 
             System.err.println(
-                    "[Gemini] 분석 오류: " + e.getMessage());
+                    "[Gemini] 응답 처리 오류: "
+                            + e.getClass().getSimpleName());
 
             throw new ResponseStatusException(
-                    HttpStatus.INTERNAL_SERVER_ERROR,
-                    "AI 분석 중 오류가 발생했습니다.",
+                    HttpStatus.BAD_GATEWAY,
+                    "AI 응답을 처리하지 못했습니다.",
                     e);
         }
     }

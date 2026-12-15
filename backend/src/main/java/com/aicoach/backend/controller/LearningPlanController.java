@@ -17,7 +17,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/learning/plans")
-@CrossOrigin(origins = "http://localhost:5173", allowCredentials = "true")
 public class LearningPlanController {
 
     private final LearningPlanRepository repository;

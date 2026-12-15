@@ -20,21 +20,40 @@ public class UserEntity {
     @Column(nullable = false, length = 30)
     private String nickname;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20, columnDefinition = "varchar(20) default 'USER'")
+    private Role role = Role.USER;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
+
+    public enum Role {
+        USER,
+        ADMIN
+    }
 
     protected UserEntity() {
     }
 
-    public UserEntity(String email, String passwordHash, String nickname) {
+    public UserEntity(
+            String email,
+            String passwordHash,
+            String nickname) {
+
         this.email = email;
         this.passwordHash = passwordHash;
         this.nickname = nickname;
+        this.role = Role.USER;
     }
 
     @PrePersist
     public void onCreate() {
+
         createdAt = LocalDateTime.now();
+
+        if (role == null) {
+            role = Role.USER;
+        }
     }
 
     public Long getId() {
@@ -55,5 +74,9 @@ public class UserEntity {
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public Role getRole() {
+        return role;
     }
 }

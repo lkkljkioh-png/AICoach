@@ -2,6 +2,7 @@
 package com.aicoach.backend.controller;
 
 import com.aicoach.backend.service.AILearningCoachService;
+import com.aicoach.backend.service.AIRateLimitService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -12,17 +13,19 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/learning/ai-coach")
-@CrossOrigin(origins = "http://localhost:5173", allowCredentials = "true")
 public class AILearningCoachController {
 
     private static final String SESSION_USER_ID = "USER_ID";
 
     private final AILearningCoachService coachService;
+    private final AIRateLimitService rateLimitService;
 
     public AILearningCoachController(
-            AILearningCoachService coachService) {
+            AILearningCoachService coachService,
+            AIRateLimitService rateLimitService) {
 
         this.coachService = coachService;
+        this.rateLimitService = rateLimitService;
     }
 
     @PostMapping
@@ -40,6 +43,10 @@ public class AILearningCoachController {
         if (!(userId instanceof Long id)) {
             throw unauthorized();
         }
+
+        rateLimitService.checkAndConsume(
+                id,
+                AIRateLimitService.Feature.LEARNING_COACH);
 
         return coachService.getCoaching(id);
     }

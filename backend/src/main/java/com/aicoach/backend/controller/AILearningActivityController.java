@@ -14,7 +14,6 @@ import java.util.List;
 
 @RestController
 @RequestMapping("/api/ai-learning/activity")
-@CrossOrigin(origins = "http://localhost:5173", allowCredentials = "true")
 public class AILearningActivityController {
 
     private final JdbcTemplate jdbcTemplate;

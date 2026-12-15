@@ -5,6 +5,7 @@ import com.aicoach.backend.service.AIProblemGenerationService;
 import com.aicoach.backend.service.AIProblemStorageService;
 import com.aicoach.backend.service.LearningService;
 import com.aicoach.backend.service.PersonalizedProblemService;
+import com.aicoach.backend.service.AIRateLimitService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -19,7 +20,6 @@ import java.util.Set;
 
 @RestController
 @RequestMapping("/api/learning/personalized-problems")
-@CrossOrigin(origins = "http://localhost:5173", allowCredentials = "true")
 public class PersonalizedProblemController {
 
         private static final Set<String> LEVELS = Set.of("EASY", "MEDIUM", "HARD");
@@ -30,14 +30,18 @@ public class PersonalizedProblemController {
 
         private final PersonalizedProblemService personalizedService;
 
+        private final AIRateLimitService rateLimitService;
+
         public PersonalizedProblemController(
                         LearningService learningService,
                         AIProblemGenerationService generationService,
-                        PersonalizedProblemService personalizedService) {
+                        PersonalizedProblemService personalizedService,
+                        AIRateLimitService rateLimitService) {
 
                 this.learningService = learningService;
                 this.generationService = generationService;
                 this.personalizedService = personalizedService;
+                this.rateLimitService = rateLimitService;
         }
 
         // 로그인 사용자 확인
@@ -218,6 +222,10 @@ public class PersonalizedProblemController {
                 AIProblemGenerationService.GenerateRequest generateRequest = new AIProblemGenerationService.GenerateRequest(
                                 level,
                                 category);
+
+                rateLimitService.checkAndConsume(
+                                userId,
+                                AIRateLimitService.Feature.PERSONAL_PROBLEM);
 
                 AIProblemGenerationService.GeneratedProblem problem = null;
 

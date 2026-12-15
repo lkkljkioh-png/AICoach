@@ -1,4 +1,3 @@
-
 package com.aicoach.backend.service;
 
 import com.aicoach.backend.entity.ProblemEntity;
@@ -34,13 +33,16 @@ public class JudgeService {
 
         private final ProblemService problemService;
         private final ProblemTestCaseRepository testCaseRepository;
+        private final JudgeCapacityService capacityService;
 
         public JudgeService(
                         ProblemService problemService,
-                        ProblemTestCaseRepository testCaseRepository) {
+                        ProblemTestCaseRepository testCaseRepository,
+                        JudgeCapacityService capacityService) {
 
                 this.problemService = problemService;
                 this.testCaseRepository = testCaseRepository;
+                this.capacityService = capacityService;
         }
 
         public record JudgeResult(
@@ -55,16 +57,21 @@ public class JudgeService {
                         String output) {
         }
 
+        // ==========================================
         // 코드 및 언어 검증
+        // ==========================================
+
         private void validate(String language, String code) {
 
                 if (language == null || !LANGUAGES.contains(language)) {
+
                         throw new ResponseStatusException(
                                         HttpStatus.BAD_REQUEST,
                                         "지원하지 않는 프로그래밍 언어입니다.");
                 }
 
-                if (code == null || code.isBlank()
+                if (code == null
+                                || code.isBlank()
                                 || code.length() > MAX_CODE_LENGTH) {
 
                         throw new ResponseStatusException(
@@ -73,7 +80,9 @@ public class JudgeService {
                 }
         }
 
-        // 실행하기: 예제 입력으로 실행
+        // ==========================================
+        // 코드 실행
+        // ==========================================
 
         public JudgeResult run(
                         Long problemId,
@@ -105,9 +114,10 @@ public class JudgeService {
                                 0);
         }
 
-        // 제출하기: 테스트 케이스 채점
+        // ==========================================
+        // 코드 제출 및 채점
+        // ==========================================
 
-        // 제출하기: 테스트케이스 채점
         public JudgeResult submit(
                         Long problemId,
                         String language,
@@ -116,7 +126,6 @@ public class JudgeService {
                 return submit(problemId, language, code, null);
         }
 
-        // 사용자 권한을 확인한 후 채점
         public JudgeResult submit(
                         Long problemId,
                         String language,
@@ -128,16 +137,18 @@ public class JudgeService {
                 // 공개 문제 또는 본인의 개인 문제인지 확인
                 problemService.getProblem(problemId, userId);
 
-                List<ProblemTestCaseEntity> cases = testCaseRepository.findByProblemIdOrderByIdAsc(
-                                problemId);
+                List<ProblemTestCaseEntity> cases = testCaseRepository
+                                .findByProblemIdOrderByIdAsc(problemId);
 
                 if (cases.isEmpty()) {
+
                         throw new ResponseStatusException(
                                         HttpStatus.UNPROCESSABLE_CONTENT,
                                         "테스트 케이스가 등록되지 않았습니다.");
                 }
 
                 if (cases.size() > MAX_TEST_CASES) {
+
                         throw new ResponseStatusException(
                                         HttpStatus.UNPROCESSABLE_CONTENT,
                                         "테스트 케이스가 너무 많습니다.");
@@ -154,6 +165,7 @@ public class JudgeService {
                                         test.getTestInput());
 
                         if (!"SUCCESS".equals(result.status())) {
+
                                 return new JudgeResult(
                                                 result.status(),
                                                 "테스트 " + (passed + 1)
@@ -164,10 +176,12 @@ public class JudgeService {
                         }
 
                         String actual = normalize(result.output());
+
                         String expected = normalize(
                                         test.getExpectedOutput());
 
                         if (!actual.equals(expected)) {
+
                                 return new JudgeResult(
                                                 "WRONG_ANSWER",
                                                 "테스트 " + (passed + 1)
@@ -186,17 +200,24 @@ public class JudgeService {
                                 total);
         }
 
-        // AI가 생성한 정답 코드를 테스트케이스에 실행하여 검증
+        // ==========================================
+        // AI 생성 Python 정답 코드 검증
+        // ==========================================
 
         public JudgeResult validateGeneratedPython(
                         String code,
                         List<AIProblemGenerationService.TestCase> cases) {
 
                 return validateGeneratedSolution(
-                                "Python", code, cases);
+                                "Python",
+                                code,
+                                cases);
         }
 
-        // AI가 생성한 언어별 정답 코드 검증
+        // ==========================================
+        // AI 생성 다국어 정답 코드 검증
+        // ==========================================
+
         public JudgeResult validateGeneratedSolution(
                         String language,
                         String code,
@@ -205,6 +226,7 @@ public class JudgeService {
                 validate(language, code);
 
                 if (cases == null || cases.size() != 5) {
+
                         throw new ResponseStatusException(
                                         HttpStatus.BAD_REQUEST,
                                         "테스트케이스는 정확히 5개여야 합니다.");
@@ -217,11 +239,11 @@ public class JudgeService {
 
                         AIProblemGenerationService.TestCase test = cases.get(i);
 
-                        if (test == null ||
-                                        test.input() == null ||
-                                        test.expectedOutput() == null ||
-                                        test.input().length() > 16000 ||
-                                        test.expectedOutput().length() > 16000) {
+                        if (test == null
+                                        || test.input() == null
+                                        || test.expectedOutput() == null
+                                        || test.input().length() > 16000
+                                        || test.expectedOutput().length() > 16000) {
 
                                 throw new ResponseStatusException(
                                                 HttpStatus.BAD_REQUEST,
@@ -237,7 +259,8 @@ public class JudgeService {
 
                                 return new JudgeResult(
                                                 result.status(),
-                                                language + " / 테스트 " + (i + 1)
+                                                language
+                                                                + " / 테스트 " + (i + 1)
                                                                 + "번 실행 실패: "
                                                                 + result.output(),
                                                 passed,
@@ -253,7 +276,8 @@ public class JudgeService {
 
                                 return new JudgeResult(
                                                 "WRONG_ANSWER",
-                                                language + " / 테스트 " + (i + 1)
+                                                language
+                                                                + " / 테스트 " + (i + 1)
                                                                 + "번에서 오답입니다.",
                                                 passed,
                                                 total);
@@ -269,7 +293,10 @@ public class JudgeService {
                                 total);
         }
 
-        // 출력 결과 비교용 정규화
+        // ==========================================
+        // 출력 결과 정규화
+        // ==========================================
+
         private String normalize(String value) {
 
                 if (value == null) {
@@ -282,7 +309,10 @@ public class JudgeService {
                                 .stripTrailing();
         }
 
+        // ==========================================
         // 언어별 Docker 실행 명령 생성
+        // ==========================================
+
         private List<String> buildDockerCommand(
                         String language,
                         String code,
@@ -310,30 +340,40 @@ public class JudgeService {
 
                 switch (language) {
 
+                        // Python
                         case "Python" -> {
+
                                 String runner = "import base64,sys;"
                                                 + "exec(compile(base64.b64decode(sys.argv[1]),"
                                                 + "'<submission>','exec'))";
 
                                 command.addAll(List.of(
                                                 "python:3.12-alpine",
-                                                "python", "-I", "-B", "-c",
+                                                "python",
+                                                "-I",
+                                                "-B",
+                                                "-c",
                                                 runner,
                                                 encodedCode));
                         }
 
+                        // JavaScript
                         case "JavaScript" -> {
+
                                 String runner = "eval(Buffer.from(process.argv[1],"
                                                 + "'base64').toString('utf8'))";
 
                                 command.addAll(List.of(
                                                 "node:22-alpine",
-                                                "node", "-e",
+                                                "node",
+                                                "-e",
                                                 runner,
                                                 encodedCode));
                         }
 
+                        // Java
                         case "Java" -> {
+
                                 String runner = """
                                                 printf '%s' "$1" | base64 -d > /tmp/Main.java || exit 42
                                                 javac -encoding UTF-8 -d /tmp /tmp/Main.java || exit 42
@@ -342,13 +382,16 @@ public class JudgeService {
 
                                 command.addAll(List.of(
                                                 "eclipse-temurin:21-jdk-alpine",
-                                                "sh", "-c",
+                                                "sh",
+                                                "-c",
                                                 runner,
                                                 "sh",
                                                 encodedCode));
                         }
 
+                        // C
                         case "C" -> {
+
                                 String runner = """
                                                 printf '%s' "$1" | base64 -d > /tmp/main.c || exit 42
                                                 gcc -std=c17 -O0 -o /tmp/main /tmp/main.c || exit 42
@@ -357,13 +400,16 @@ public class JudgeService {
 
                                 command.addAll(List.of(
                                                 "gcc:14",
-                                                "sh", "-c",
+                                                "sh",
+                                                "-c",
                                                 runner,
                                                 "sh",
                                                 encodedCode));
                         }
 
+                        // C++
                         case "C++" -> {
+
                                 String runner = """
                                                 printf '%s' "$1" | base64 -d > /tmp/main.cpp || exit 42
                                                 g++ -std=c++17 -O0 -o /tmp/main /tmp/main.cpp || exit 42
@@ -372,7 +418,8 @@ public class JudgeService {
 
                                 command.addAll(List.of(
                                                 "gcc:14",
-                                                "sh", "-c",
+                                                "sh",
+                                                "-c",
                                                 runner,
                                                 "sh",
                                                 encodedCode));
@@ -386,8 +433,29 @@ public class JudgeService {
                 return command;
         }
 
-        // Docker에서 코드 실행
+        // ==========================================
+        // Docker 동시 실행 제한
+        // ==========================================
+
         private ExecutionResult executeCode(
+                        String language,
+                        String code,
+                        String input) {
+
+                try (JudgeCapacityService.Lease lease = capacityService.acquire()) {
+
+                        return executeCodeInternal(
+                                        language,
+                                        code,
+                                        input);
+                }
+        }
+
+        // ==========================================
+        // 실제 Docker 코드 실행
+        // ==========================================
+
+        private ExecutionResult executeCodeInternal(
                         String language,
                         String code,
                         String input) {
@@ -402,11 +470,13 @@ public class JudgeService {
                 Process process;
 
                 try {
+
                         process = new ProcessBuilder(command)
                                         .redirectErrorStream(true)
                                         .start();
 
                 } catch (IOException e) {
+
                         throw new ResponseStatusException(
                                         HttpStatus.SERVICE_UNAVAILABLE,
                                         "Docker를 실행할 수 없습니다.");
@@ -416,12 +486,16 @@ public class JudgeService {
 
                 AtomicBoolean outputExceeded = new AtomicBoolean(false);
 
-                // 출력 수집
+                // ======================================
+                // 표준 출력 수집
+                // ======================================
+
                 Thread reader = Thread.startVirtualThread(() -> {
 
                         try (InputStream stream = process.getInputStream()) {
 
                                 byte[] chunk = new byte[1024];
+
                                 int length;
 
                                 while ((length = stream.read(chunk)) != -1) {
@@ -429,8 +503,11 @@ public class JudgeService {
                                         synchronized (buffer) {
 
                                                 if (buffer.size() + length > MAX_OUTPUT_BYTES) {
+
                                                         outputExceeded.set(true);
+
                                                         process.destroyForcibly();
+
                                                         break;
                                                 }
 
@@ -442,13 +519,17 @@ public class JudgeService {
                         }
                 });
 
+                // ======================================
                 // 표준 입력 전달
+                // ======================================
+
                 Thread writer = Thread.startVirtualThread(() -> {
 
                         try (OutputStream stream = process.getOutputStream()) {
 
                                 byte[] inputBytes = (input == null ? "" : input)
-                                                .getBytes(StandardCharsets.UTF_8);
+                                                .getBytes(
+                                                                StandardCharsets.UTF_8);
 
                                 stream.write(inputBytes);
                                 stream.flush();
@@ -457,24 +538,34 @@ public class JudgeService {
                         }
                 });
 
+                // ======================================
+                // 언어별 실행 제한 시간
+                // ======================================
+
                 boolean compiledLanguage = Set.of(
-                                "Java", "C", "C++").contains(language);
+                                "Java",
+                                "C",
+                                "C++").contains(language);
 
                 int timeout = compiledLanguage
                                 ? COMPILE_TIMEOUT
                                 : DEFAULT_TIMEOUT;
 
                 try {
+
                         boolean finished = process.waitFor(
                                         timeout,
                                         TimeUnit.SECONDS);
 
+                        // 실행 시간 또는 출력 제한 초과
                         if (!finished || outputExceeded.get()) {
 
                                 process.destroyForcibly();
+
                                 cleanupContainer(containerName);
 
                                 if (outputExceeded.get()) {
+
                                         return new ExecutionResult(
                                                         "OUTPUT_LIMIT",
                                                         "출력 크기 제한을 초과했습니다.");
@@ -488,7 +579,9 @@ public class JudgeService {
                         reader.join(1000);
                         writer.join(1000);
 
+                        // 출력 제한 재확인
                         if (outputExceeded.get()) {
+
                                 cleanupContainer(containerName);
 
                                 return new ExecutionResult(
@@ -499,23 +592,30 @@ public class JudgeService {
                         String output;
 
                         synchronized (buffer) {
-                                output = buffer.toString(StandardCharsets.UTF_8);
+
+                                output = buffer.toString(
+                                                StandardCharsets.UTF_8);
                         }
 
                         int exitCode = process.exitValue();
 
+                        // 컴파일 오류
                         if (compiledLanguage && exitCode == 42) {
+
                                 return new ExecutionResult(
                                                 "COMPILE_ERROR",
                                                 output);
                         }
 
+                        // 런타임 오류
                         if (exitCode != 0) {
+
                                 return new ExecutionResult(
                                                 "RUNTIME_ERROR",
                                                 output);
                         }
 
+                        // 정상 실행
                         return new ExecutionResult(
                                         "SUCCESS",
                                         output);
@@ -525,6 +625,7 @@ public class JudgeService {
                         Thread.currentThread().interrupt();
 
                         process.destroyForcibly();
+
                         cleanupContainer(containerName);
 
                         throw new ResponseStatusException(
@@ -533,24 +634,36 @@ public class JudgeService {
                 }
         }
 
-        // 비정상 종료 시 Docker 컨테이너 정리
+        // ==========================================
+        // 비정상 종료 컨테이너 정리
+        // ==========================================
+
         private void cleanupContainer(String name) {
 
                 try {
+
                         Process cleanup = new ProcessBuilder(
-                                        "docker", "rm", "-f", name)
+                                        "docker",
+                                        "rm",
+                                        "-f",
+                                        name)
                                         .redirectErrorStream(true)
                                         .start();
 
-                        if (!cleanup.waitFor(3, TimeUnit.SECONDS)) {
+                        if (!cleanup.waitFor(
+                                        3,
+                                        TimeUnit.SECONDS)) {
+
                                 cleanup.destroyForcibly();
                         }
 
                 } catch (IOException e) {
+
                         System.err.println(
                                         "컨테이너 정리 실패: " + name);
 
                 } catch (InterruptedException e) {
+
                         Thread.currentThread().interrupt();
                 }
         }

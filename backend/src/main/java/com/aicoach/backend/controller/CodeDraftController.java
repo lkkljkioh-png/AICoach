@@ -1,9 +1,8 @@
-
 package com.aicoach.backend.controller;
 
 import com.aicoach.backend.entity.CodeDraftEntity;
 import com.aicoach.backend.repository.CodeDraftRepository;
-import com.aicoach.backend.repository.ProblemRepository;
+import com.aicoach.backend.service.ProblemService;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -19,47 +18,48 @@ import java.util.Set;
 
 @RestController
 @RequestMapping("/api/drafts")
-@CrossOrigin(origins = "http://localhost:5173", allowCredentials = "true")
 public class CodeDraftController {
 
     private static final Set<String> LANGUAGES = Set.of(
             "Python", "JavaScript", "Java", "C", "C++");
 
     private final CodeDraftRepository repository;
-    private final ProblemRepository problemRepository;
+    private final ProblemService problemService;
 
     public CodeDraftController(
             CodeDraftRepository repository,
-            ProblemRepository problemRepository) {
+            ProblemService problemService) {
+
         this.repository = repository;
-        this.problemRepository = problemRepository;
+        this.problemService = problemService;
     }
 
-    private Long requireUser(HttpServletRequest request) {
+    // 로그인 사용자 확인
+    private Long requireUser(
+            HttpServletRequest request) {
+
         HttpSession session = request.getSession(false);
 
-        if (session == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED, "로그인이 필요합니다.");
-        }
+        if (session == null ||
+                !(session.getAttribute("USER_ID") instanceof Long userId)) {
 
-        Object id = session.getAttribute("USER_ID");
-
-        if (!(id instanceof Long userId)) {
             throw new ResponseStatusException(
-                    HttpStatus.UNAUTHORIZED, "로그인이 필요합니다.");
+                    HttpStatus.UNAUTHORIZED,
+                    "로그인이 필요합니다.");
         }
 
         return userId;
     }
 
-    private void requireProblem(Long problemId) {
-        if (!problemRepository.existsById(problemId)) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "문제를 찾을 수 없습니다.");
-        }
+    // 공개 문제 또는 본인 소유 개인 문제만 접근 허용
+    private void requireProblem(
+            Long problemId,
+            Long userId) {
+
+        problemService.getProblem(problemId, userId);
     }
 
+    // 임시 저장 코드 조회
     @GetMapping("/{problemId}")
     @Transactional(readOnly = true)
     public Map<String, String> getDrafts(
@@ -67,19 +67,24 @@ public class CodeDraftController {
             HttpServletRequest request) {
 
         Long userId = requireUser(request);
-        requireProblem(problemId);
+
+        requireProblem(problemId, userId);
 
         Map<String, String> drafts = new HashMap<>();
 
         for (CodeDraftEntity draft : repository.findByUserIdAndProblemId(
-                userId, problemId)) {
+                userId,
+                problemId)) {
 
-            drafts.put(draft.getLanguage(), draft.getCode());
+            drafts.put(
+                    draft.getLanguage(),
+                    draft.getCode());
         }
 
         return drafts;
     }
 
+    // 언어별 임시 코드 저장
     @PutMapping("/{problemId}")
     @Transactional
     public Map<String, String> saveDrafts(
@@ -88,21 +93,27 @@ public class CodeDraftController {
             HttpServletRequest request) {
 
         Long userId = requireUser(request);
-        requireProblem(problemId);
 
-        if (codes == null || codes.size() > LANGUAGES.size()) {
+        requireProblem(problemId, userId);
+
+        if (codes == null ||
+                codes.size() > LANGUAGES.size()) {
+
             throw new ResponseStatusException(
-                    HttpStatus.BAD_REQUEST, "잘못된 코드 데이터입니다.");
+                    HttpStatus.BAD_REQUEST,
+                    "잘못된 코드 데이터입니다.");
         }
 
+        // 전체 입력값 검증
         for (Map.Entry<String, String> entry : codes.entrySet()) {
 
             String language = entry.getKey();
             String code = entry.getValue();
 
-            if (!LANGUAGES.contains(language)
-                    || code == null
-                    || code.length() > 12000) {
+            if (language == null ||
+                    !LANGUAGES.contains(language) ||
+                    code == null ||
+                    code.length() > 12000) {
 
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
@@ -110,6 +121,7 @@ public class CodeDraftController {
             }
         }
 
+        // 검증된 코드 저장
         for (Map.Entry<String, String> entry : codes.entrySet()) {
 
             String language = entry.getKey();
@@ -117,11 +129,17 @@ public class CodeDraftController {
 
             CodeDraftEntity draft = repository
                     .findByUserIdAndProblemIdAndLanguage(
-                            userId, problemId, language)
+                            userId,
+                            problemId,
+                            language)
                     .orElseGet(() -> new CodeDraftEntity(
-                            userId, problemId, language, code));
+                            userId,
+                            problemId,
+                            language,
+                            code));
 
             draft.setCode(code);
+
             repository.save(draft);
         }
 
