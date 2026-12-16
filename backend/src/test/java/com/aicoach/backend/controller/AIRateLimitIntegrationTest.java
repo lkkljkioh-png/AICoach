@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Test;
 
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.mock.web.MockHttpSession;
 
 import org.springframework.http.HttpStatus;
@@ -78,7 +77,6 @@ class AIRateLimitIntegrationTest {
                 AIProblemGenerationController adminController = new AIProblemGenerationController(
                                 generationService,
                                 storageService,
-                                authService,
                                 limiter);
 
                 AuthService.UserResponse admin = mock(AuthService.UserResponse.class);
@@ -91,6 +89,7 @@ class AIRateLimitIntegrationTest {
 
                 adminMvc = MockMvcBuilders
                                 .standaloneSetup(adminController)
+                                .addInterceptors(new com.aicoach.backend.security.AdminAccessInterceptor(authService))
                                 .build();
 
                 // 개인 맞춤 문제 Controller

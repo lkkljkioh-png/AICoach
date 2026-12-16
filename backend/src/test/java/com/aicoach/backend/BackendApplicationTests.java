@@ -1,6 +1,11 @@
 package com.aicoach.backend;
 
+import com.aicoach.backend.entity.UserEntity;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.Test;
+import org.springframework.transaction.annotation.Transactional;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import org.springframework.boot.test.context.SpringBootTest;
 
 @SpringBootTest(properties = {
@@ -11,7 +16,20 @@ import org.springframework.boot.test.context.SpringBootTest;
 })
 class BackendApplicationTests {
 
-	@Test
+    @PersistenceContext EntityManager em;
+
+    @Test
+    @Transactional
+    void adminCannotBeRemovedByOrdinaryJpaWithdrawal() {
+        em.createNativeQuery("""
+                INSERT INTO users(id,created_at,email,nickname,password_hash,role)
+                VALUES(101,CURRENT_TIMESTAMP,'guard@example.invalid','test','disabled','ADMIN')
+                """).executeUpdate();
+        UserEntity admin = em.find(UserEntity.class, 101L);
+        assertThrows(IllegalStateException.class, () -> em.remove(admin));
+    }
+
+    @Test
 	void contextLoads() {
 	}
 

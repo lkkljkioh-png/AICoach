@@ -50,7 +50,8 @@ public class AuthService {
     public record UserResponse(
             Long id,
             String email,
-            String nickname) {
+            String nickname,
+            @com.fasterxml.jackson.annotation.JsonProperty("isAdmin") boolean isAdmin) {
     }
 
     // ==========================================
@@ -74,8 +75,7 @@ public class AuthService {
                 : request.nickname().trim();
 
         // 이메일 형식 및 길이 검증
-        if (email.length() > 255
-                || !EMAIL_PATTERN.matcher(email).matches()) {
+        if (!validEmail(email)) {
 
             throw badRequest(
                     "올바른 이메일을 입력해 주세요.");
@@ -220,10 +220,15 @@ public class AuthService {
         return new UserResponse(
                 user.getId(),
                 user.getEmail(),
-                user.getNickname());
+                user.getNickname(),
+                user.getRole() == UserEntity.Role.ADMIN);
     }
 
-    private String normalizeEmail(String email) {
+    static boolean validEmail(String email) {
+        return email.length() <= 255 && EMAIL_PATTERN.matcher(email).matches();
+    }
+
+    static String normalizeEmail(String email) {
 
         return email == null
                 ? ""

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 
 const API = 'http://localhost:8080/api';
 
-const ADMIN_EMAIL = 'qa-admin@example.com';
+const ADMIN_EMAIL = process.env.AICOACH_ADMIN_EMAIL;
 const ADMIN_PASSWORD = process.env.AICOACH_QA_ADMIN_PASSWORD;
 
 const solutions = {
@@ -85,17 +85,15 @@ test.describe('Admin QA', () => {
 
     test.beforeAll(async ({ playwright }) => {
 
-        expect(
-            ADMIN_PASSWORD,
-            'QA 관리자 비밀번호 환경변수를 설정하세요.'
-        ).toBeTruthy();
-
+        if (!ADMIN_EMAIL || !ADMIN_PASSWORD) {
+            throw new Error('격리 QA 관리자 환경변수가 필요합니다.');
+        }
         admin = await playwright.request.newContext();
         normal = await playwright.request.newContext();
         anonymous = await playwright.request.newContext();
 
         // 관리자 계정 로그인 시도
-        let login = await admin.post(
+        const login = await admin.post(
             `${API}/auth/login`,
             {
                 data: {
@@ -104,33 +102,6 @@ test.describe('Admin QA', () => {
                 }
             }
         );
-
-        // 최초 실행 시 계정 생성
-        if (login.status() !== 200) {
-
-            const signup = await admin.post(
-                `${API}/auth/signup`,
-                {
-                    data: {
-                        email: ADMIN_EMAIL,
-                        password: ADMIN_PASSWORD,
-                        nickname: 'QA Admin'
-                    }
-                }
-            );
-
-            expect(signup.status()).toBe(201);
-
-            login = await admin.post(
-                `${API}/auth/login`,
-                {
-                    data: {
-                        email: ADMIN_EMAIL,
-                        password: ADMIN_PASSWORD
-                    }
-                }
-            );
-        }
 
         expect(login.status()).toBe(200);
 
@@ -154,7 +125,7 @@ test.describe('Admin QA', () => {
                 data: {
                     email,
                     password,
-                    nickname: 'QA Normal'
+                    nickname: 'QA Normal', role: 'ADMIN'
                 }
             }
         );
@@ -191,13 +162,73 @@ test.describe('Admin QA', () => {
 
         expect(
             response.status(),
-            `${method} ${path}: ${await response.text()}`
+            `${method} ${path}`
         ).toBe(expected);
 
         if (expected === 200 || expected === 201) {
             return response.json();
         }
     }
+
+    test('예약 이메일 보호 및 회원가입 권한 고정', async () => {
+        const attempt = await anonymous.post(`${API}/auth/signup`, {
+            data: {
+                email: ` ${ADMIN_EMAIL.toUpperCase()} `,
+                password: randomUUID(),
+                nickname: 'QA Reserved'
+            }
+        });
+        expect(attempt.status()).toBe(403);
+        for (const [client, expected] of [[normal, false], [admin, true]]) {
+            const me = await client.get(`${API}/auth/me`);
+            expect(me.status()).toBe(200);
+            const data = await me.json();
+            expect(data.isAdmin).toBe(expected);
+            expect(data.passwordHash).toBeUndefined();
+            expect(data.password).toBeUndefined();
+        }
+    });
+
+    test('관리자 API는 JSON 파싱 전에 인증 및 권한 확인', async () => {
+        for (const [client, expected] of [[anonymous, 401], [normal, 403]]) {
+            for (const operation of ['generate', 'save']) {
+                const result = await client.post(`${API}/admin/problems/${operation}`, {
+                    headers: { 'Content-Type': 'application/json' },
+                    data: '{'
+                });
+                expect(result.status()).toBe(expected);
+            }
+        }
+    });
+
+    test('관리자 전용 메뉴와 직접 접근 제어', async ({ browser, baseURL }) => {
+        for (const [client, heading] of [
+            [anonymous, '로그인이 필요합니다.'],
+            [normal, '접근할 수 없습니다.'],
+            [admin, 'AI 문제 관리']
+        ]) {
+            const context = await browser.newContext({ baseURL, storageState: await client.storageState() });
+            try {
+                const page = await context.newPage();
+                await page.goto('/admin/problems');
+                await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+                const link = page.locator('header a[href="/admin/problems"]');
+                if (client === admin) {
+                    await expect(link).toBeVisible();
+                    await expect(link).toHaveAttribute('aria-current', 'page');
+                    await page.setViewportSize({ width: 390, height: 844 });
+                    await page.getByRole('button', { name: '메뉴', exact: true }).click();
+                    await expect(link).toBeVisible();
+                    await expect(page.locator('.ac-side-nav')).toContainText('ADMIN');
+                } else {
+                    await expect(link).toHaveCount(0);
+                    await expect(page.locator('.admin-fields')).toHaveCount(0);
+                }
+            } finally {
+                await context.close();
+            }
+        }
+    });
 
     test('ADMIN-01: 관리자 접근 허용', async () => {
 

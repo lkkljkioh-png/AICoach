@@ -1,5 +1,6 @@
 package com.aicoach.backend.config;
 
+import com.aicoach.backend.security.AdminAccessInterceptor;
 import com.aicoach.backend.security.ApiRateLimitInterceptor;
 import com.aicoach.backend.security.WebSecurityInterceptor;
 
@@ -16,14 +17,17 @@ public class ApiSecurityConfig implements WebMvcConfigurer {
 
     private final ApiRateLimitInterceptor rateLimitInterceptor;
     private final WebSecurityInterceptor webSecurityInterceptor;
+    private final AdminAccessInterceptor adminAccess;
     private final String[] allowedOrigins;
 
     public ApiSecurityConfig(
+            AdminAccessInterceptor adminAccess,
             ApiRateLimitInterceptor rateLimitInterceptor,
             WebSecurityInterceptor webSecurityInterceptor,
 
             @Value("${aicoach.security.allowed-origins:http://localhost:5173}") String origins) {
 
+        this.adminAccess = adminAccess;
         this.rateLimitInterceptor = rateLimitInterceptor;
         this.webSecurityInterceptor = webSecurityInterceptor;
 
@@ -40,9 +44,13 @@ public class ApiSecurityConfig implements WebMvcConfigurer {
                 .addPathPatterns("/api/**")
                 .order(0);
 
+        registry.addInterceptor(adminAccess)
+                .addPathPatterns("/api/admin/**")
+                .order(1);
+
         registry.addInterceptor(rateLimitInterceptor)
                 .addPathPatterns("/api/**")
-                .order(1);
+                .order(2);
     }
 
     @Override

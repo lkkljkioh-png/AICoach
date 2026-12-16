@@ -45,5 +45,6 @@ dependencies {
 }
 
 tasks.named('test') {
+    inputs.property 'adminMysqlTests', providers.environmentVariable('AICOACH_MYSQL_TESTS').orElse('0')
     useJUnitPlatform()
 }

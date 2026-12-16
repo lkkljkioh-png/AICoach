@@ -46,6 +46,13 @@ public class UserEntity {
         this.role = Role.USER;
     }
 
+    @PreRemove
+    private void preventAdminWithdrawal() {
+        if (role == Role.ADMIN) {
+            throw new IllegalStateException("관리자 계정은 일반 탈퇴가 불가능합니다.");
+        }
+    }
+
     @PrePersist
     public void onCreate() {
 
