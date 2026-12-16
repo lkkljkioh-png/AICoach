@@ -861,6 +861,7 @@ export default function ProblemSolve() {
             );
 
             setJudgeResult({
+                reward: result.reward,
                 status: result.status,
                 passed: result.passed ?? 0,
                 total: result.total ?? 0,
@@ -1459,6 +1460,12 @@ export default function ProblemSolve() {
 
                                     {judgeResult && (
                                         <div className="solve-judge-panel">
+                                            {judgeResult.status === "ACCEPTED" && judgeResult.reward?.xp > 0 && (
+                                                <strong role="status" className="xp-earned">
+                                                    최초 정답 +{judgeResult.reward.xp} XP
+                                                    {judgeResult.reward.levelUp && ` · 레벨 상승! Lv.${judgeResult.reward.level}`}
+                                                </strong>
+                                            )}
 
                                             <div className="solve-judge-heading">
                                                 <span

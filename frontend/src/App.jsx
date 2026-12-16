@@ -1,3 +1,4 @@
+import Rankings from "./pages/Rankings.jsx";
 import Home from "./pages/Home.jsx";
 import Problems from "./pages/Problems.jsx";
 import ProblemSolve from "./pages/ProblemSolve.jsx";
@@ -11,6 +12,8 @@ import QnaPage from "./pages/QnaPage.jsx";
 function App() {
   const path =
     window.location.pathname.replace(/\/+$/, "") || "/";
+
+  if (path === "/rankings") return <Rankings />;
 
   if (path === "/login") {
     return <AuthPage mode="login" />;

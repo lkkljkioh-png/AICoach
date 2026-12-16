@@ -1,0 +1,19 @@
+.xp-page {padding: clamp(16px,4vw,56px); color:#111c30}
+.xp-page section {max-width:880px; margin:auto}
+.xp-page p {color:#536176; line-height:1.6; margin:16px 0}
+.xp-tabs {display:flex; gap:8px; margin:24px 0}
+.xp-page button {font:inherit; padding:10px 16px; border:0; border-radius:10px; cursor:pointer; background:#eef2f8}
+.xp-page button[aria-pressed=true] {background:#2854e6; color:white}
+.xp-summary {display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:16px; color:#354560; background:#eef3ff; margin:16px 0; border-radius:12px; font-size:14px; text-decoration:none}
+.xp-summary progress {width:100%; height:10px; accent-color:#2854e6}
+.xp-summary strong,.xp-earned,.xp-top {color:#2854e6; font-weight:700}
+.xp-page table {width:100%; border-collapse:collapse; font-variant-numeric:tabular-nums; background:white}
+.xp-page :is(td,th) {text-align:left; padding:16px 10px; border-bottom:1px solid #e6ebf3; overflow-wrap:anywhere}
+.xp-page :is(td,th):last-child {text-align:right}
+.xp-page th {color:#536176; background:#f6f8fc}
+.xp-top td:first-child {background:#eef3ff}
+@media(max-width:600px) {
+    .xp-page table {font-size:13px; table-layout:fixed}
+    .xp-page :is(td,th) {padding:12px 4px}
+    .xp-page th:nth-child(2) {width:35%}
+}

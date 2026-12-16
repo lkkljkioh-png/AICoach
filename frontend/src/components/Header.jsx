@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { BookOpen, BrainCircuit, RotateCcw, MessageSquare, LayoutDashboard, Home, LogOut, UserRound, Menu, X, ArrowUpRight, ChevronDown } from "lucide-react";
+import { Trophy, BookOpen, BrainCircuit, RotateCcw, MessageSquare, LayoutDashboard, Home, LogOut, UserRound, Menu, X, ArrowUpRight, ChevronDown } from "lucide-react";
 import { getCurrentUser, logout } from "../api/authApi.js";
 import "../styles/Header.css";
 
@@ -8,6 +8,7 @@ const NAV = [
     { href: "/learning", label: "AI 맞춤 학습", Icon: BrainCircuit },
     { href: "/review", label: "오답 복습", Icon: RotateCcw },
     { href: "/mypage", label: "마이페이지", Icon: LayoutDashboard },
+    { href: "/rankings", label: "랭킹", Icon: Trophy },
     { href: "/qna", label: "Q&A", Icon: MessageSquare },
 ];
 

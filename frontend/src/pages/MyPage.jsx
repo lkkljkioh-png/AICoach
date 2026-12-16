@@ -13,6 +13,7 @@ import {
     MessagesSquare,
 } from "lucide-react";
 
+import { Experience } from "./Rankings.jsx";
 import Header from "../components/Header.jsx";
 import SubmissionViewer from "../components/SubmissionViewer.jsx";
 import LearningActivity from "../components/LearningActivity.jsx";
@@ -165,7 +166,7 @@ export default function MyPage() {
             <Header />
 
             <main className="my-page">
-                <div className="my-container">
+                <div className="my-container">{user && <Experience />}
                     <div className="my-heading">
                         <span className="my-eyebrow">
                             MY LEARNING SPACE
