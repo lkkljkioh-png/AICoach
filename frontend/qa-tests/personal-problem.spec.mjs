@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
 
-const API = 'http://localhost:8080/api';
+const API = process.env.AICOACH_PERSONAL_QA_PORT === '8081' ? 'http://localhost:8081/api' : 'http://localhost:8080/api';
 const PERSONAL = '/learning/personalized-problems';
 
 const solutions = {
@@ -132,9 +132,22 @@ test.describe('Personal problem QA', () => {
         if (anonymous) await anonymous.dispose();
     });
 
+    // The server accepts three personal saves per user per rolling minute.
+    const saves = [];
     async function request(
         client, method, path, expected, data
     ) {
+
+        if (method === 'POST' && path === `${PERSONAL}/save`) {
+            if (saves.length === 3) {
+                const delay = saves.shift() + 60500 - Date.now();
+                if (delay > 0) {
+                    test.setTimeout(test.info().timeout + delay);
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                }
+            }
+            saves.push(Date.now());
+        }
 
         const response = await client.fetch(
             `${API}${path}`,
