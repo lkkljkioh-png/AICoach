@@ -22,7 +22,7 @@ public class RankingController {
         this.experience = experience;
     }
 
-    public record Entry(long rank, String nickname, long level, long xp) {}
+    public record Entry(long rank, String nickname, long level, long xp, @com.fasterxml.jackson.annotation.JsonProperty("isMe") boolean isMe) {}
     public record Board(List<Entry> leaders, Entry mine) {}
     public record Rankings(Board overall, Board weekly, LocalDate monday, Progress progress) {}
 
@@ -72,10 +72,11 @@ public class RankingController {
             List<Entry> leaders = new ArrayList<>();
             Entry mine = null;
             while (rs.next()) {
+                boolean isMe = user != null && rs.getLong("id") == user;
                 Entry row = new Entry(rs.getLong("place"), rs.getString("nickname"),
-                        Progress.of(rs.getLong("lifetime")).level(), rs.getLong("points"));
+                        Progress.of(rs.getLong("lifetime")).level(), rs.getLong("points"), isMe);
                 if (rs.getLong("pos") <= 100) leaders.add(row);
-                if (user != null && rs.getLong("id") == user) mine = row;
+                if (isMe) mine = row;
             }
             return new Board(leaders, mine);
         }, parameters.toArray());

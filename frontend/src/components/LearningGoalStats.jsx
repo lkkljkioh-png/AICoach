@@ -98,15 +98,11 @@ export default function LearningGoalStats({
 }) {
     const now = new Date();
     const today = toDateKey(now);
+    const selectedMonth = month instanceof Date ? month : now;
+    const year = selectedMonth.getFullYear();
+    const monthIndex = selectedMonth.getMonth();
 
     const analysis = useMemo(() => {
-        const selectedMonth = month instanceof Date
-            ? month
-            : new Date();
-
-        const year = selectedMonth.getFullYear();
-        const monthIndex = selectedMonth.getMonth();
-
         const firstDay = new Date(year, monthIndex, 1);
         const lastDay = new Date(year, monthIndex + 1, 0);
 
@@ -201,11 +197,9 @@ export default function LearningGoalStats({
             streak,
             daily,
         };
-    }, [plans, submissions, month, today]);
+    }, [plans, submissions, year, monthIndex, today]);
 
-    const monthLabel = month instanceof Date
-        ? `${month.getFullYear()}년 ${month.getMonth() + 1}월`
-        : `${now.getFullYear()}년 ${now.getMonth() + 1}월`;
+    const monthLabel = `${year}년 ${monthIndex + 1}월`;
 
     return (
         <section className="goal-stats">

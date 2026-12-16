@@ -1,15 +1,25 @@
-import Rankings from "./pages/Rankings.jsx";
+import { lazy, Suspense } from "react";
 import Home from "./pages/Home.jsx";
-import Problems from "./pages/Problems.jsx";
-import ProblemSolve from "./pages/ProblemSolve.jsx";
-import AuthPage from "./pages/AuthPage.jsx";
-import MyPage from "./pages/MyPage.jsx";
-import Learning from "./pages/Learning.jsx";
-import AdminProblems from "./pages/AdminProblems.jsx";
-import ReviewPage from "./pages/ReviewPage.jsx";
-import QnaPage from "./pages/QnaPage.jsx";
+
+const Rankings = lazy(() => import("./pages/Rankings.jsx"));
+const Problems = lazy(() => import("./pages/Problems.jsx"));
+const ProblemSolve = lazy(() => import("./pages/ProblemSolve.jsx"));
+const AuthPage = lazy(() => import("./pages/AuthPage.jsx"));
+const MyPage = lazy(() => import("./pages/MyPage.jsx"));
+const Learning = lazy(() => import("./pages/Learning.jsx"));
+const AdminProblems = lazy(() => import("./pages/AdminProblems.jsx"));
+const ReviewPage = lazy(() => import("./pages/ReviewPage.jsx"));
+const QnaPage = lazy(() => import("./pages/QnaPage.jsx"));
 
 function App() {
+  return (
+    <Suspense fallback={<main role="status">화면을 불러오는 중입니다…</main>}>
+      <Page />
+    </Suspense>
+  );
+}
+
+function Page() {
   const path =
     window.location.pathname.replace(/\/+$/, "") || "/";
 
@@ -36,7 +46,8 @@ function App() {
   }
 
   if (/^\/problems\/[^/]+$/.test(path)) {
-    return <ProblemSolve />;
+    // Each problem owns its editor, debounced saves and AI session.
+    return <ProblemSolve key={path} />;
   }
 
   if (path === "/learning") {

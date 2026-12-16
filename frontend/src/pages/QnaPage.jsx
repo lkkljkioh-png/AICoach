@@ -1,3 +1,4 @@
+import { loginPath } from "../api/loginPath.js";
 import { useEffect, useMemo, useState } from "react";
 import {
     MessageSquare,
@@ -136,7 +137,7 @@ export default function QnaPage() {
                     setView("DETAIL");
                 } else if (path === "/qna/write") {
                     if (!currentUser) {
-                        window.location.replace("/login");
+                        window.location.replace(loginPath());
                         return;
                     }
 
@@ -209,7 +210,7 @@ export default function QnaPage() {
     function openWrite() {
         if (!user) {
             alert("로그인 후 질문을 작성할 수 있습니다.");
-            window.location.href = "/login";
+            window.location.href = loginPath();
             return;
         }
 
@@ -256,7 +257,7 @@ export default function QnaPage() {
     }
 
     function openQuestion(id) {
-        window.location.href = `/qna/${id}`;
+        window.location.assign(`/qna/${id}`);
     }
 
     function goList() {

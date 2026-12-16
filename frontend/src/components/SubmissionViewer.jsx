@@ -36,11 +36,6 @@ export default function SubmissionViewer({
 
         let active = true;
 
-        setLoading(true);
-        setSubmission(null);
-        setError("");
-        setCopied(false);
-
         getSubmissionById(submissionId)
             .then((data) => {
                 if (active) setSubmission(data);

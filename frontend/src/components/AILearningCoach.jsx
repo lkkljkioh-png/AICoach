@@ -18,6 +18,7 @@ import {
 import "../styles/AILearningCoach.css";
 
 export default function AILearningCoach() {
+    const [error, setError] = useState("");
     const [coaching, setCoaching] = useState("");
 
     const [loadingSaved, setLoadingSaved] = useState(true);
@@ -53,7 +54,6 @@ export default function AILearningCoach() {
     }, []);
 
     const [loading, setLoading] = useState(false);
-    const [error, setError] = useState("");
 
     const analyze = async () => {
         if (loading) return;
@@ -153,8 +153,8 @@ export default function AILearningCoach() {
                         <ReactMarkdown
                             skipHtml
                             components={{
-                                a: ({ node, ...props }) => (
-                                    <span>{props.children}</span>
+                                a: ({ children }) => (
+                                    <span>{children}</span>
                                 ),
                             }}
                         >

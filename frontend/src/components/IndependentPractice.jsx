@@ -71,9 +71,7 @@ function analyzeProblems(problems, submissions) {
             continue;
         }
 
-        let priority = 0;
-        let type = "";
-        let reason = "";
+        let priority, type, reason;
 
         if (record.aiAccepted > 0) {
             priority = 100;

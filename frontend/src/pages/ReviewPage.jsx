@@ -1,3 +1,4 @@
+import { loginPath } from "../api/loginPath.js";
 
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -225,7 +226,7 @@ export default function ReviewPage() {
                         <div className="review-empty">
                             <h2>로그인이 필요합니다</h2>
                             <p>로그인 후 나의 오답 기록을 확인할 수 있어요.</p>
-                            <a href="/login">로그인하기</a>
+                            <a href={loginPath()}>로그인하기</a>
                         </div>
                     ) : error ? (
                         <div className="review-empty" role="alert">

@@ -1,3 +1,4 @@
+import { getCurrentUser } from "../api/authApi.js";
 
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -88,14 +89,16 @@ function Problems() {
 
             try {
                 // 공개 문제 불러오기
-                const publicProblems = await getProblems();
+                const [publicProblems, user] = await Promise.all([
+                    getProblems(), getCurrentUser().catch(() => null)
+                ]);
+                if (!active) return;
 
                 let personalProblems = [];
 
                 try {
                     // 로그인 사용자의 개인 문제 불러오기
-                    const myProblems =
-                        await getMyPersonalizedProblems();
+                    const myProblems = user ? await getMyPersonalizedProblems() : [];
 
                     if (Array.isArray(myProblems)) {
                         // 개인 문제 상세 정보 가져오기

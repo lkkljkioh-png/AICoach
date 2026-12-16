@@ -1,5 +1,5 @@
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
     Sparkles,
     LoaderCircle,
@@ -73,15 +73,15 @@ export default function AIFeedback({
     code,
     disabled = false,
 }) {
-    const [feedback, setFeedback] = useState("");
-    const [error, setError] = useState("");
+    const [analysis, setAnalysis] = useState(null);
     const [loading, setLoading] = useState(false);
 
-    // 코드나 언어 변경 시 이전 결과 초기화
-    useEffect(() => {
-        setFeedback("");
-        setError("");
-    }, [code, language, problemId]);
+    // An in-flight answer belongs only to the problem, language and code it analysed.
+    const current = analysis?.problemId === problemId && analysis.language === language
+        && analysis.code === code;
+    const feedback = current ? analysis.feedback : "";
+    const error = current ? analysis.error : "";
+    const setError = message => setAnalysis({ problemId, language, code, error: message });
 
     const analyzeCode = async () => {
         if (loading || disabled) return;
@@ -92,8 +92,7 @@ export default function AIFeedback({
         }
 
         setLoading(true);
-        setError("");
-        setFeedback("");
+        setAnalysis(null);
 
         const controller = new AbortController();
 
@@ -136,7 +135,7 @@ export default function AIFeedback({
                 throw new Error("AI 분석 결과가 비어 있습니다.");
             }
 
-            setFeedback(data.feedback);
+            setAnalysis({ problemId, language, code, feedback: data.feedback });
         } catch (err) {
             if (err.name === "AbortError") {
                 setError("AI 응답 시간이 초과되었습니다. 다시 시도해 주세요.");

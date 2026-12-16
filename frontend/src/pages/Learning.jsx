@@ -1,3 +1,5 @@
+import { loginPath } from "../api/loginPath.js";
+import { getCurrentUser } from "../api/authApi.js";
 
 import { useEffect, useState } from "react";
 import {
@@ -66,20 +68,14 @@ function getAccuracyClass(accuracy) {
 }
 
 export default function Learning() {
-    const [activeTab, setActiveTab] = useState("overview");
+    const [activeTab, setActiveTab] = useState(() => {
+        const requested = new URLSearchParams(window.location.search).get("tab");
+        return TABS.some(tab => tab.id === requested) ? requested : "overview";
+    });
     const [data, setData] = useState(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [notLoggedIn, setNotLoggedIn] = useState(false);
-
-    useEffect(() => {
-        const params = new URLSearchParams(window.location.search);
-        const requested = params.get("tab");
-
-        if (TABS.some((tab) => tab.id === requested)) {
-            setActiveTab(requested);
-        }
-    }, []);
 
     const changeTab = (tabId) => {
         setActiveTab(tabId);
@@ -100,6 +96,10 @@ export default function Learning() {
         setNotLoggedIn(false);
 
         try {
+            if (!await getCurrentUser()) {
+                setNotLoggedIn(true);
+                return;
+            }
             const result = await getLearningRecommendations();
             setData(result);
         } catch (err) {
@@ -117,7 +117,8 @@ export default function Learning() {
     };
 
     useEffect(() => {
-        loadRecommendations();
+        const timer = setTimeout(loadRecommendations, 0);
+        return () => clearTimeout(timer);
     }, []);
 
     const categoryStats = data?.categoryStats ?? [];
@@ -195,7 +196,7 @@ export default function Learning() {
                                 로그인 후 AI 맞춤 학습을
                                 이용할 수 있습니다.
                             </p>
-                            <a href="/login" className="learning-btn">
+                            <a href={loginPath()} className="learning-btn">
                                 로그인하기
                                 <ArrowRight size={16} />
                             </a>

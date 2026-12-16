@@ -45,7 +45,11 @@ function loadGoal(userId) {
     return 3;
 }
 
-export default function DailyLearningGoal({
+export default function DailyLearningGoal(props) {
+    return <UserGoal key={props.userId} {...props} />;
+}
+
+function UserGoal({
     userId,
     submissions = [],
 }) {
@@ -71,12 +75,6 @@ export default function DailyLearningGoal({
 
         return () => clearInterval(timer);
     }, []);
-
-    // 사용자 변경 시 목표 다시 불러오기
-    useEffect(() => {
-        setGoal(loadGoal(userId));
-        setSaved(false);
-    }, [userId]);
 
     // 오늘 정답을 제출한 서로 다른 문제 집계
     const completedProblems = useMemo(() => {

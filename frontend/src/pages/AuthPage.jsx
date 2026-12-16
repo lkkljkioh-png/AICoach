@@ -1,3 +1,4 @@
+import { returnPath } from "../api/loginPath.js";
 import { useState } from "react";
 import {
     ArrowRight,
@@ -72,7 +73,7 @@ function AuthPage({ mode = "login" }) {
             } else {
                 await login(email.trim(), password);
 
-                window.location.href = "/";
+                window.location.replace(returnPath(new URLSearchParams(location.search).get("returnTo")));
             }
         } catch (err) {
             if (err.message.includes("409")) {

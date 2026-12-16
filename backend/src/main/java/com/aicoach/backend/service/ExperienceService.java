@@ -58,6 +58,18 @@ public class ExperienceService {
         return new Reward(xp, level > Progress.of(total - xp).level(), level);
     }
 
+    public enum Exclusion { PERSONAL, ALREADY_EARNED, INELIGIBLE }
+
+    Exclusion exclusion(long userId, long problemId) {
+        // A prior accepted submission alone does not prove that XP was paid.
+        return Exclusion.valueOf(db.queryForObject("""
+            SELECT CASE
+              WHEN EXISTS (SELECT 1 FROM personal_problem_owners WHERE problem_id=?) THEN 'PERSONAL'
+              WHEN EXISTS (SELECT 1 FROM experience WHERE user_id=? AND problem_id=?) THEN 'ALREADY_EARNED'
+              ELSE 'INELIGIBLE' END
+            """, String.class, problemId, userId, problemId));
+    }
+
     public long total(long id) {
         return db.queryForObject("SELECT COALESCE(SUM(xp),0) FROM experience WHERE user_id=?", Long.class, id);
     }

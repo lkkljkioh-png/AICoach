@@ -25,8 +25,10 @@ public class SubmissionService {
                 this.submissionRepository = submissionRepository;
         }
 
+        public record Outcome(ExperienceService.Reward reward, ExperienceService.Exclusion rewardReason) {}
+
         @Transactional
-        public ExperienceService.Reward saveSubmission(
+        public Outcome saveSubmission(
                         Long userId,
                         Long problemId,
                         String language,
@@ -47,7 +49,9 @@ public class SubmissionService {
                 boolean accepted = "ACCEPTED".equals(result.status());
                 if (accepted) experience.lockUser(userId);
                 submissionRepository.saveAndFlush(submission);
-                return accepted ? experience.award(submission) : null;
+                if (!accepted) return new Outcome(null, null);
+                var reward = experience.award(submission);
+                return new Outcome(reward, reward == null ? experience.exclusion(userId, problemId) : null);
         }
 
         @Transactional(readOnly = true)

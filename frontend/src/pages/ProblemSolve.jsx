@@ -32,6 +32,7 @@ import { getSubmissionById } from "../api/submissionsApi.js";
 import { saveAIRevisedCode } from "../api/aiLearningSessionApi.js";
 
 import "../styles/ProblemSolve.css";
+import "../styles/Rankings.css";
 
 // 지원 언어
 
@@ -301,6 +302,10 @@ export default function ProblemSolve() {
             return;
         }
 
+        if (mode === "ai" && aiSession && draftReady) {
+            setAiRevisionStatus("saving");
+            setAiRevisionError("");
+        }
         setLearningMode(mode);
 
         setMessage("");
@@ -321,10 +326,6 @@ export default function ProblemSolve() {
 
     useEffect(() => {
         let active = true;
-
-        setLoading(true);
-        setError("");
-        setProblem(null);
 
         getProblemById(problemId)
             .then((data) => {
@@ -348,31 +349,10 @@ export default function ProblemSolve() {
         };
     }, [problemId]);
 
-    // 문제 및 언어 변경 시 AI 학습 초기화
-
-    useEffect(() => {
-        setAiCode("");
-        setAiEditorReady(false);
-        setAiSession(null);
-
-        setAiRevisionStatus("idle");
-        setAiRevisionError("");
-
-        aiSaveVersion.current += 1;
-    }, [problemId, language]);
-
     // 저장된 직접 코딩 코드 불러오기
 
     useEffect(() => {
         let active = true;
-
-        skipInitialSave.current = true;
-
-        setDraftReady(false);
-        setDraftUserId(null);
-        setDraftSaveStatus("loading");
-        setDraftError("");
-        setCodes({});
 
         async function loadDrafts() {
             try {
@@ -436,8 +416,6 @@ export default function ProblemSolve() {
             skipInitialSave.current = false;
             return;
         }
-
-        setDraftSaveStatus("saving");
 
         let cancelled = false;
 
@@ -527,9 +505,6 @@ export default function ProblemSolve() {
 
         let cancelled = false;
 
-        setAiRevisionStatus("saving");
-        setAiRevisionError("");
-
         const timer = setTimeout(() => {
             const operation = aiSaveQueue.current
                 .catch(() => { })
@@ -580,9 +555,10 @@ export default function ProblemSolve() {
         learningMode,
     ]);
 
-    // 새로운 AI 제안 생성 시 기존 AI 작업 종료
+    // 새 제안, 언어 변경 및 이전 제출 복원 시 이전 AI 저장 응답 무효화
 
-    const handleAIGenerated = () => {
+    const clearAIWork = () => {
+        aiSaveVersion.current += 1;
         setAiCode("");
         setAiSession(null);
 
@@ -607,18 +583,8 @@ export default function ProblemSolve() {
             return;
         }
 
+        clearAIWork();
         setLanguage(nextLanguage);
-
-        setMessage("");
-        setRunResult(null);
-        setJudgeResult(null);
-
-        setAiCode("");
-        setAiSession(null);
-        setAiEditorReady(false);
-
-        setAiRevisionStatus("idle");
-        setAiRevisionError("");
 
         const nextParams =
             new URLSearchParams(window.location.search);
@@ -638,8 +604,13 @@ export default function ProblemSolve() {
         if (!draftReady) return;
 
         if (learningMode === "ai") {
+            if (aiSession && value !== aiCode) {
+                setAiRevisionStatus("saving");
+                setAiRevisionError("");
+            }
             setAiCode(value);
         } else {
+            setDraftSaveStatus("saving");
             setCodes((previous) => ({
                 ...previous,
                 [language]: value,
@@ -733,9 +704,12 @@ export default function ProblemSolve() {
 
             if (!confirmed) return;
 
+            clearAIWork();
             if (learningMode === "ai") {
                 setAiCode(submission.code);
+                setAiEditorReady(true);
             } else {
+                setDraftSaveStatus("saving");
                 setCodes((previous) => ({
                     ...previous,
                     [submission.language]: submission.code,
@@ -743,12 +717,6 @@ export default function ProblemSolve() {
             }
 
             setLanguage(submission.language);
-
-            setRunResult(null);
-            setJudgeResult(null);
-
-            setAiEditorReady(true);
-            setAiSession(null);
 
             const nextParams =
                 new URLSearchParams(window.location.search);
@@ -862,6 +830,7 @@ export default function ProblemSolve() {
 
             setJudgeResult({
                 reward: result.reward,
+                rewardReason: result.rewardReason,
                 status: result.status,
                 passed: result.passed ?? 0,
                 total: result.total ?? 0,
@@ -1228,7 +1197,7 @@ export default function ProblemSolve() {
                                     currentCode={aiCode}
                                     judgeResult={judgeResult}
                                     runResult={runResult}
-                                    onGenerated={handleAIGenerated}
+                                    onGenerated={clearAIWork}
                                     onApplyCode={applyAICode}
                                     disabled={
                                         !draftReady || isRunning
@@ -1460,13 +1429,6 @@ export default function ProblemSolve() {
 
                                     {judgeResult && (
                                         <div className="solve-judge-panel">
-                                            {judgeResult.status === "ACCEPTED" && judgeResult.reward?.xp > 0 && (
-                                                <strong role="status" className="xp-earned">
-                                                    최초 정답 +{judgeResult.reward.xp} XP
-                                                    {judgeResult.reward.levelUp && ` · 레벨 상승! Lv.${judgeResult.reward.level}`}
-                                                </strong>
-                                            )}
-
                                             <div className="solve-judge-heading">
                                                 <span
                                                     className={`solve-judge-status ${judgeResult.status ===
@@ -1488,6 +1450,10 @@ export default function ProblemSolve() {
                                                     {" 통과"}
                                                 </span>
                                             </div>
+
+                                            {judgeResult.status === "ACCEPTED" && (
+                                                <RewardNotice result={judgeResult} />
+                                            )}
 
                                             {judgeResult.total > 0 && (
                                                 <div
@@ -1566,4 +1532,19 @@ export default function ProblemSolve() {
             </main>
         </>
     );
+}
+
+function RewardNotice({ result: { reward, rewardReason } }) {
+    if (reward?.xp > 0) return (
+        <div className="xp-earned" role="status">
+            <CheckCircle2 size={18} />
+            <strong>최초 정답으로 {reward.xp} XP를 획득했어요!</strong>
+            {reward.levelUp && <strong>레벨이 상승했어요! Lv.{reward.level}</strong>}
+        </div>
+    );
+    const reason = {
+        ALREADY_EARNED: "이미 경험치를 획득한 문제입니다.",
+        PERSONAL: "개인 맞춤 문제는 경험치 지급 대상에서 제외됩니다."
+    }[rewardReason];
+    return reason ? <p role="status" className="xp-reason">{reason}</p> : null;
 }

@@ -43,7 +43,16 @@ export function login(email, password) {
 }
 
 // 현재 로그인한 사용자 조회
-export async function getCurrentUser() {
+// Share only pending reads. Later requests must check session expiry on the server.
+let pendingUser;
+export function getCurrentUser() {
+    if (!pendingUser) {
+        pendingUser = readUser().finally(() => { pendingUser = undefined; });
+    }
+    return pendingUser;
+}
+
+async function readUser() {
     const response = await fetch(`${API_URL}/me`, {
         credentials: "include",
     });

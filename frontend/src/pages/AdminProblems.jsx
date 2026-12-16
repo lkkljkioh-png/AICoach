@@ -1,3 +1,4 @@
+import { loginPath } from "../api/loginPath.js";
 
 import { useEffect, useState } from "react";
 import {
@@ -189,7 +190,7 @@ function AdminProblems() {
                 <Header />
                 <main className="admin-problems">
                     <h2>로그인이 필요합니다.</h2>
-                    <a href="/login">로그인하기</a>
+                    <a href={loginPath()}>로그인하기</a>
                 </main>
             </>
         );

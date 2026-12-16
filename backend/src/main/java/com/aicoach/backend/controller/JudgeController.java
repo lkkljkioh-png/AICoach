@@ -98,7 +98,7 @@ public class JudgeController {
                 userId);
 
         // 채점 결과 및 학습 모드 저장
-        var reward = submissionService.saveSubmission(
+        var outcome = submissionService.saveSubmission(
                 userId,
                 id,
                 request.language(),
@@ -106,11 +106,13 @@ public class JudgeController {
                 result,
                 mode);
 
-        return new SubmissionResult(result.status(), result.output(), result.passed(), result.total(), reward);
+        return new SubmissionResult(result.status(), result.output(), result.passed(), result.total(),
+                outcome.reward(), outcome.rewardReason());
     }
 
     public record SubmissionResult(String status, String output, int passed, int total,
-            com.aicoach.backend.service.ExperienceService.Reward reward) {}
+            com.aicoach.backend.service.ExperienceService.Reward reward,
+            com.aicoach.backend.service.ExperienceService.Exclusion rewardReason) {}
 
     private ResponseStatusException unauthorized() {
         return new ResponseStatusException(

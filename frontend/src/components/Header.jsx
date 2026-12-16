@@ -1,5 +1,6 @@
+import { loginPath } from "../api/loginPath.js";
 import { useEffect, useState } from "react";
-import { Trophy, BookOpen, BrainCircuit, RotateCcw, MessageSquare, LayoutDashboard, Home, LogOut, UserRound, Menu, X, ArrowUpRight, ChevronDown } from "lucide-react";
+import { ShieldCheck, Trophy, BookOpen, BrainCircuit, RotateCcw, MessageSquare, LayoutDashboard, Home, LogOut, UserRound, Menu, X, ArrowUpRight, ChevronDown } from "lucide-react";
 import { getCurrentUser, logout } from "../api/authApi.js";
 import "../styles/Header.css";
 
@@ -10,6 +11,10 @@ const NAV = [
     { href: "/mypage", label: "마이페이지", Icon: LayoutDashboard },
     { href: "/rankings", label: "랭킹", Icon: Trophy },
     { href: "/qna", label: "Q&A", Icon: MessageSquare },
+];
+
+const ADMIN_NAV = [
+    { href: "/admin/problems", label: "문제 관리", Icon: ShieldCheck },
 ];
 
 export default function Header() {
@@ -70,7 +75,7 @@ export default function Header() {
             </button>
             {profileOpen && <div className="ac-profile-menu"><div className="ac-profile-info"><strong>{user.nickname}</strong><small>{user.email}</small></div><a href="/mypage"><UserRound size={16} /> 마이페이지</a><button type="button" disabled={loggingOut} onClick={handleLogout}><LogOut size={16} />{loggingOut ? "로그아웃 중..." : "로그아웃"}</button></div>}
         </div>
-    ) : <div className="ac-auth-links"><a href="/login">로그인</a><a className="ac-primary-link" href="/signup">시작하기 <ArrowUpRight size={15} /></a></div>);
+    ) : <div className="ac-auth-links"><a href={loginPath()}>로그인</a><a className="ac-primary-link" href="/signup">시작하기 <ArrowUpRight size={15} /></a></div>);
 
     return publicPage ? (
         <header className="ac-public-header">
@@ -81,7 +86,12 @@ export default function Header() {
         <header className={`ac-app-header ${compact ? "ac-compact" : ""}`}>
             <div className="ac-side-top">{logo}<button className="ac-mobile-toggle" type="button" aria-label="메뉴" aria-expanded={mobileOpen} onClick={() => setMobileOpen(v => !v)}>{mobileOpen ? <X /> : <Menu />}</button></div>
             <div className={`ac-side-content ${mobileOpen ? "is-open" : ""}`}>
-                <nav className="ac-side-nav" aria-label="학습 메뉴"><div className="ac-nav-caption">WORKSPACE</div>{navLinks(NAV.slice(0, 4))}<div className="ac-nav-caption ac-community-caption">COMMUNITY</div>{navLinks(NAV.slice(4))}</nav>
+                <nav className="ac-side-nav" aria-label="학습 메뉴"><div className="ac-nav-caption">WORKSPACE</div>{navLinks(NAV.slice(0, 4))}<div className="ac-nav-caption ac-community-caption">COMMUNITY</div>{navLinks(NAV.slice(4))}
+                    {user?.isAdmin === true && <>
+                        <div className="ac-nav-caption ac-community-caption">ADMIN</div>
+                        {navLinks(ADMIN_NAV)}
+                    </>}
+                </nav>
                 <div className="ac-side-bottom"><a className="ac-home-link" href="/" title="홈" aria-label="홈"><Home size={19} /><span>홈으로</span></a>{account}</div>
             </div>
         </header>

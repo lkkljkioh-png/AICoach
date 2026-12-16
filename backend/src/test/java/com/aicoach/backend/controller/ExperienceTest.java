@@ -48,7 +48,7 @@ class ExperienceTest {
     }
 
     ExperienceService.Reward submit(long problem, String language, String status) {
-        return service.saveSubmission(1L,problem,language,"test",new JudgeService.JudgeResult(status,"",1,1),"DIRECT");
+        return service.saveSubmission(1L,problem,language,"test",new JudgeService.JudgeResult(status,"",1,1),"DIRECT").reward();
     }
 
     @Test void rewards() {
@@ -61,6 +61,26 @@ class ExperienceTest {
         assertNull(submit(4,"java","ACCEPTED"));
         assertNull(submit(5,"java","ACCEPTED"));
         assertEquals(70,ranking.rankings(1L).getBody().progress().total());
+    }
+
+    @Test void sameNicknameAndPointsDoNotIdentifyMine() {
+        user(2);
+        db.update("UPDATE users SET nickname='same'");
+        db.update("INSERT INTO experience(user_id,problem_id,submission_id,xp,earned_at) VALUES (1,1,1,10,NOW()),(2,1,2,10,NOW())");
+        var board = ranking.board(2L,null);
+        assertFalse(board.leaders().getFirst().isMe());
+        assertTrue(board.leaders().getLast().isMe());
+        assertEquals(1,board.mine().rank());
+        assertTrue(ranking.board(null,null).leaders().stream().noneMatch(RankingController.Entry::isMe));
+    }
+
+    @Test void explicitExclusionOnlyForAcceptedSubmissions() {
+        var ok = new JudgeService.JudgeResult("ACCEPTED","",1,1);
+        assertNotNull(service.saveSubmission(1L,1L,"java","test",ok,"DIRECT").reward());
+        assertEquals("ALREADY_EARNED", service.saveSubmission(1L,1L,"java","test",ok,"DIRECT").rewardReason().name());
+        assertEquals("INELIGIBLE", service.saveSubmission(1L,4L,"java","test",ok,"DIRECT").rewardReason().name());
+        assertNull(service.saveSubmission(1L,1L,"java","test",
+                new JudgeService.JudgeResult("WRONG_ANSWER","",0,1),"DIRECT").rewardReason());
     }
 
     @Test void concurrent() throws Exception {
@@ -161,7 +181,7 @@ class ExperienceTest {
                 + "(1,4,4,10,?),(2,1,5,20,?),(3,1,6,40,?)", start, start, start.minusWeeks(1));
         var board = ranking.board(1L, monday);
         assertEquals(2, board.leaders().size());
-        assertEquals(new RankingController.Entry(2,"test1",2,10), board.mine());
+        assertEquals(new RankingController.Entry(2,"test1",2,10,true), board.mine());
         assertEquals(1, ranking.board(1L,null).mine().rank());
         assertNull(ranking.board(3L,monday).mine());
     }

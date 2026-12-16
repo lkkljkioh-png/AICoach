@@ -2,6 +2,7 @@ import {
     useEffect,
     useMemo,
     useState,
+    useCallback,
 } from "react";
 
 import {
@@ -31,10 +32,12 @@ const STATUS = {
         label: "미풀이",
         Icon: CircleDashed,
     },
+
     IN_PROGRESS: {
         label: "풀이 중",
         Icon: Clock3,
     },
+
     SOLVED: {
         label: "해결 완료",
         Icon: CheckCircle2,
@@ -47,9 +50,20 @@ const LEVELS = {
     HARD: "어려움",
 };
 
+function requestProblems() {
+    return Promise.allSettled([
+        getMyPersonalizedProblems(),
+        getPersonalizedProblemQuota(),
+    ]);
+}
+
 export default function PersonalProblemManager({
     refreshKey = 0,
 }) {
+    return <ProblemList key={refreshKey} />;
+}
+
+function ProblemList() {
     const [problems, setProblems] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
@@ -59,96 +73,117 @@ export default function PersonalProblemManager({
     const [filter, setFilter] = useState("ALL");
 
     const [unlimited, setUnlimited] = useState(false);
-    const [maxProblems, setMaxProblems] = useState(
-        MAX_PROBLEMS
-    );
+    const [maxProblems, setMaxProblems] =
+        useState(MAX_PROBLEMS);
 
     const [listError, setListError] = useState("");
     const [quotaError, setQuotaError] = useState("");
 
-    // 문제 목록 및 저장 한도 갱신
-    const loadProblems = async (
-        isActive = () => true
-    ) => {
+    // API 조회 결과를 상태에 반영
+    const applyProblems = useCallback(
+        ([listResult, quotaResult]) => {
+            // 개인 문제 목록 처리
+            if (listResult.status === "fulfilled") {
+                const data = listResult.value;
+
+                if (Array.isArray(data)) {
+                    setProblems(data);
+                    setListError("");
+                } else {
+                    setListError(
+                        "문제 목록 응답 형식이 올바르지 않습니다."
+                    );
+                }
+            } else {
+                setListError(
+                    listResult.reason?.message ||
+                    "문제 조회에 실패했습니다."
+                );
+            }
+
+            // 저장 한도 및 관리자 권한 처리
+            if (quotaResult.status === "fulfilled") {
+                const quota = quotaResult.value;
+
+                if (quota && typeof quota === "object") {
+                    setUnlimited(
+                        quota.unlimited === true
+                    );
+
+                    setMaxProblems(
+                        Number.isInteger(
+                            quota.maxProblems
+                        ) && quota.maxProblems > 0
+                            ? quota.maxProblems
+                            : MAX_PROBLEMS
+                    );
+
+                    setQuotaError("");
+                } else {
+                    setUnlimited(false);
+                    setMaxProblems(MAX_PROBLEMS);
+
+                    setQuotaError(
+                        "저장 한도 응답 형식이 올바르지 않습니다."
+                    );
+                }
+            } else {
+                setUnlimited(false);
+                setMaxProblems(MAX_PROBLEMS);
+
+                setQuotaError(
+                    quotaResult.reason?.message ||
+                    "저장 한도 조회에 실패했습니다."
+                );
+            }
+
+            setLoading(false);
+        },
+        []
+    );
+
+    // 사용자 조작 이후 목록 및 저장 한도 갱신
+    const loadProblems = async () => {
         setLoading(true);
         setError("");
         setListError("");
         setQuotaError("");
 
-        const [listResult, quotaResult] =
-            await Promise.allSettled([
-                getMyPersonalizedProblems(),
-                getPersonalizedProblemQuota(),
-            ]);
+        const results = await requestProblems();
 
-        if (!isActive()) return;
-
-        // 기존 개인 문제 목록 저장
-        if (listResult.status === "fulfilled") {
-            const data = listResult.value;
-
-            if (Array.isArray(data)) {
-                setProblems(data);
-            } else {
-                setListError(
-                    "문제 목록 응답 형식이 올바르지 않습니다."
-                );
-            }
-        } else {
-            setListError(
-                listResult.reason?.message ||
-                "문제 조회에 실패했습니다."
-            );
-        }
-
-        // 관리자 권한 및 저장 한도 저장
-        if (quotaResult.status === "fulfilled") {
-            const quota = quotaResult.value;
-
-            setUnlimited(quota.unlimited === true);
-
-            setMaxProblems(
-                Number.isInteger(quota.maxProblems) &&
-                    quota.maxProblems > 0
-                    ? quota.maxProblems
-                    : MAX_PROBLEMS
-            );
-        } else {
-            setUnlimited(false);
-
-            setQuotaError(
-                quotaResult.reason?.message ||
-                "저장 한도 조회에 실패했습니다."
-            );
-        }
-
-        setLoading(false);
+        applyProblems(results);
     };
 
-    // 페이지 진입 또는 새 문제 생성 시 목록 조회
+    // 컴포넌트 최초 진입 시 데이터 조회
     useEffect(() => {
         let active = true;
 
-        loadProblems(() => active);
+        requestProblems().then((results) => {
+            if (!active) return;
+
+            applyProblems(results);
+        });
 
         return () => {
             active = false;
         };
-    }, [refreshKey]);
+    }, [applyProblems]);
 
     // 활성 개인 문제 목록
     const activeProblems = useMemo(
-        () => problems.filter(
-            (problem) => !problem.archived
-        ),
+        () =>
+            problems.filter(
+                (problem) => !problem.archived
+            ),
         [problems]
     );
 
     // 보관함 문제 목록
     const archivedProblems = useMemo(
-        () => problems.filter(
-            (problem) => problem.archived
-        ),
+        () =>
+            problems.filter(
+                (problem) => problem.archived
+            ),
         [problems]
     );
 
@@ -165,20 +200,23 @@ export default function PersonalProblemManager({
     const storageError = listError || quotaError;
 
     // 개인 문제 풀이 통계
-    const stats = useMemo(() => ({
-        total: activeProblems.length,
+    const stats = useMemo(
+        () => ({
+            total: activeProblems.length,
 
-        solved: activeProblems.filter(
-            (problem) =>
-                problem.solveStatus === "SOLVED"
-        ).length,
+            solved: activeProblems.filter(
+                (problem) =>
+                    problem.solveStatus === "SOLVED"
+            ).length,
 
-        progress: activeProblems.filter(
-            (problem) =>
-                problem.solveStatus === "IN_PROGRESS"
-        ).length,
-
-    }), [activeProblems]);
+            progress: activeProblems.filter(
+                (problem) =>
+                    problem.solveStatus ===
+                    "IN_PROGRESS"
+            ).length,
+        }),
+        [activeProblems]
+    );
 
     // 풀이 상태에 따른 문제 필터
     const filtered = useMemo(() => {
@@ -195,7 +233,6 @@ export default function PersonalProblemManager({
             (problem) =>
                 problem.solveStatus === filter
         );
-
     }, [
         activeProblems,
         archivedProblems,
@@ -216,7 +253,6 @@ export default function PersonalProblemManager({
             );
 
             await loadProblems();
-
         } catch (err) {
             setError(
                 err.message ||
@@ -236,6 +272,7 @@ export default function PersonalProblemManager({
                 "저장 공간을 확인하지 못했습니다. " +
                 "페이지를 새로고침해 주세요."
             );
+
             return;
         }
 
@@ -245,6 +282,7 @@ export default function PersonalProblemManager({
                 "개인 문제 저장 공간이 가득 찼습니다. " +
                 "다른 문제를 먼저 보관해 주세요."
             );
+
             return;
         }
 
@@ -257,7 +295,6 @@ export default function PersonalProblemManager({
             );
 
             await loadProblems();
-
         } catch (err) {
             setError(
                 err.message ||
@@ -271,6 +308,14 @@ export default function PersonalProblemManager({
     // 개인 문제 삭제
     const handleDelete = async (problem) => {
         if (busyId !== null || loading) return;
+
+        if (problem.submissionCount > 0) {
+            setError(
+                "제출 기록이 있어 삭제할 수 없습니다."
+            );
+
+            return;
+        }
 
         const confirmed = window.confirm(
             `"${problem.title}" 문제를 삭제할까요?\n` +
@@ -288,7 +333,6 @@ export default function PersonalProblemManager({
             );
 
             await loadProblems();
-
         } catch (err) {
             setError(
                 err.message ||
@@ -301,7 +345,6 @@ export default function PersonalProblemManager({
 
     return (
         <section className="ppm">
-
             <div className="ppm-heading">
                 <div>
                     <h2>내가 생성한 문제</h2>
@@ -348,8 +391,9 @@ export default function PersonalProblemManager({
                                 className="ppm-storage-fill"
                                 style={{
                                     width: `${Math.min(
-                                        problemCount /
-                                        maxProblems * 100,
+                                        (problemCount /
+                                            maxProblems) *
+                                        100,
                                         100
                                     )}%`,
                                 }}
@@ -391,7 +435,9 @@ export default function PersonalProblemManager({
                 <button
                     type="button"
                     className={
-                        view === "active" ? "active" : ""
+                        view === "active"
+                            ? "active"
+                            : ""
                     }
                     onClick={() => setView("active")}
                 >
@@ -401,11 +447,14 @@ export default function PersonalProblemManager({
                 <button
                     type="button"
                     className={
-                        view === "archive" ? "active" : ""
+                        view === "archive"
+                            ? "active"
+                            : ""
                     }
                     onClick={() => setView("archive")}
                 >
                     <Archive size={16} />
+
                     보관함 ({archivedProblems.length})
                 </button>
             </div>
@@ -468,6 +517,7 @@ export default function PersonalProblemManager({
                         onClick={() => loadProblems()}
                     >
                         <RefreshCw size={16} />
+
                         다시 조회
                     </button>
                 </div>
@@ -481,10 +531,12 @@ export default function PersonalProblemManager({
                 <div className="ppm-list">
                     {filtered.map((problem) => {
                         const status =
-                            STATUS[problem.solveStatus] ||
-                            STATUS.NOT_STARTED;
+                            STATUS[
+                            problem.solveStatus
+                            ] || STATUS.NOT_STARTED;
 
-                        const StatusIcon = status.Icon;
+                        const StatusIcon =
+                            status.Icon;
 
                         return (
                             <article
@@ -504,7 +556,9 @@ export default function PersonalProblemManager({
                                         </span>
 
                                         <span className="ppm-level">
-                                            {LEVELS[problem.level] ||
+                                            {LEVELS[
+                                                problem.level
+                                            ] ||
                                                 problem.level}
                                         </span>
 
@@ -518,11 +572,20 @@ export default function PersonalProblemManager({
                                     </h3>
 
                                     <p>
-                                        제출 {problem.submissionCount}회
+                                        제출{" "}
+                                        {
+                                            problem.submissionCount
+                                        }
+                                        회
                                         {" · "}
-                                        정답 {problem.acceptedCount}회
+                                        정답{" "}
+                                        {
+                                            problem.acceptedCount
+                                        }
+                                        회
                                         {" · "}
-                                        정답률 {problem.accuracy}%
+                                        정답률{" "}
+                                        {problem.accuracy}%
                                     </p>
                                 </div>
 
@@ -540,9 +603,12 @@ export default function PersonalProblemManager({
                                             className="ppm-action-button"
                                             title="보관함에서 복원"
                                             disabled={
-                                                busyId !== null ||
+                                                busyId !==
+                                                null ||
                                                 loading ||
-                                                Boolean(storageError)
+                                                Boolean(
+                                                    storageError
+                                                )
                                             }
                                             onClick={() =>
                                                 handleRestore(
@@ -553,6 +619,7 @@ export default function PersonalProblemManager({
                                             <ArchiveRestore
                                                 size={16}
                                             />
+
                                             복원
                                         </button>
                                     ) : (
@@ -561,7 +628,8 @@ export default function PersonalProblemManager({
                                             className="ppm-action-button"
                                             title="보관함으로 이동"
                                             disabled={
-                                                busyId !== null ||
+                                                busyId !==
+                                                null ||
                                                 loading
                                             }
                                             onClick={() =>
@@ -570,7 +638,10 @@ export default function PersonalProblemManager({
                                                 )
                                             }
                                         >
-                                            <Archive size={16} />
+                                            <Archive
+                                                size={16}
+                                            />
+
                                             보관
                                         </button>
                                     )}
@@ -579,20 +650,27 @@ export default function PersonalProblemManager({
                                         type="button"
                                         className="ppm-delete"
                                         disabled={
-                                            problem.submissionCount > 0 ||
-                                            busyId !== null ||
+                                            problem.submissionCount >
+                                            0 ||
+                                            busyId !==
+                                            null ||
                                             loading
                                         }
                                         title={
-                                            problem.submissionCount > 0
+                                            problem.submissionCount >
+                                                0
                                                 ? "제출 기록이 있어 삭제할 수 없습니다."
                                                 : "문제 삭제"
                                         }
                                         onClick={() =>
-                                            handleDelete(problem)
+                                            handleDelete(
+                                                problem
+                                            )
                                         }
                                     >
-                                        <Trash2 size={17} />
+                                        <Trash2
+                                            size={17}
+                                        />
                                     </button>
                                 </div>
                             </article>

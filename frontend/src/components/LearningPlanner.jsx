@@ -137,7 +137,7 @@ export default function LearningPlanner({
         return () => {
             active = false;
         };
-    }, []);
+    }, [today]);
 
     const planMap = useMemo(
         () => new Map(

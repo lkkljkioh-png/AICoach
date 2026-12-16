@@ -1,3 +1,4 @@
+import { loginPath } from "../api/loginPath.js";
 import { useEffect, useMemo, useState } from "react";
 
 import {
@@ -166,7 +167,7 @@ export default function MyPage() {
             <Header />
 
             <main className="my-page">
-                <div className="my-container">{user && <Experience />}
+                <div className="my-container">
                     <div className="my-heading">
                         <span className="my-eyebrow">
                             MY LEARNING SPACE
@@ -177,12 +178,12 @@ export default function MyPage() {
                             마이페이지
                         </h1>
 
-                        <p>
-                            {user
-                                ? `${user.nickname}님의 학습 공간입니다.`
-                                : "나의 코딩 학습 기록과 목표를 관리하세요."}
-                        </p>
+                        {!user && <p>나의 코딩 학습 기록과 목표를 관리하세요.</p>}
                     </div>
+                    {user && <section className="xp-profile" aria-label="학습 프로필">
+                        <h2>{user.nickname}님의 학습 현황</h2>
+                        <Experience />
+                    </section>}
 
                     {loading ? (
                         <section
@@ -202,7 +203,7 @@ export default function MyPage() {
 
                             <a
                                 className="my-primary-link"
-                                href="/login"
+                                href={loginPath()}
                             >
                                 로그인하기
                                 <ArrowRight size={16} />
@@ -412,7 +413,9 @@ export default function MyPage() {
                                                     </a>
                                                 </div>
                                             ) : (
-                                                <div className="my-table-wrap">
+                                                <>
+                                                <p className="xp-scroll-tip">좌우로 밀어 제출 기록을 확인하세요.</p>
+                                                <div className="my-table-wrap" tabIndex={0} role="region" aria-label="제출 기록">
                                                     <table className="my-table">
                                                         <thead>
                                                             <tr>
@@ -499,6 +502,7 @@ export default function MyPage() {
                                                         </tbody>
                                                     </table>
                                                 </div>
+                                                </>
                                             )}
                                         </section>
 
@@ -592,6 +596,7 @@ export default function MyPage() {
 
             {selectedSubmissionId !== null && (
                 <SubmissionViewer
+                    key={selectedSubmissionId}
                     submissionId={selectedSubmissionId}
                     onClose={() =>
                         setSelectedSubmissionId(null)

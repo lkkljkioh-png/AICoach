@@ -483,7 +483,8 @@ export default function LearningActivity({
                     </div>
                 </div>
 
-                <div className="activity-chart-scroll">
+                <p className="xp-scroll-tip">좌우로 밀어 날짜별 활동을 확인하세요.</p>
+                <div className="activity-chart-scroll" tabIndex={0} role="region" aria-label="날짜별 학습 활동">
                     <div
                         className={`activity-chart activity-chart-dual ${mode === "month"
                                 ? "activity-chart-month"
