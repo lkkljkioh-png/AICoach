@@ -28,6 +28,11 @@ public class ApiRateLimitInterceptor
             HttpServletResponse response,
             Object handler) {
 
+        if (request.getRequestURI().startsWith("/api/rankings")) {
+            limiter.checkAndConsume(Feature.RANKING, "ip:" + request.getRemoteAddr());
+            return true;
+        }
+
         if (!"POST".equalsIgnoreCase(
                 request.getMethod())) {
 

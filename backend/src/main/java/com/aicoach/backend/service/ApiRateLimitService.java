@@ -14,6 +14,7 @@ public class ApiRateLimitService {
 
     public enum Feature {
 
+        RANKING(60, 60_000),
         LOGIN(10, 60_000),
         SIGNUP(5, 600_000),
         RUN(30, 60_000),
