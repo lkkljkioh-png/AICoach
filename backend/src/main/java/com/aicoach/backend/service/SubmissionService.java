@@ -17,13 +17,16 @@ public class SubmissionService {
 
         private final SubmissionRepository submissionRepository;
 
-        public SubmissionService(
+        private final ExperienceService experience;
+
+        public SubmissionService(ExperienceService experience,
                         SubmissionRepository submissionRepository) {
+                this.experience = experience;
                 this.submissionRepository = submissionRepository;
         }
 
         @Transactional
-        public void saveSubmission(
+        public ExperienceService.Reward saveSubmission(
                         Long userId,
                         Long problemId,
                         String language,
@@ -41,7 +44,10 @@ public class SubmissionService {
                                 result.total(),
                                 learningMode);
 
-                submissionRepository.save(submission);
+                boolean accepted = "ACCEPTED".equals(result.status());
+                if (accepted) experience.lockUser(userId);
+                submissionRepository.saveAndFlush(submission);
+                return accepted ? experience.award(submission) : null;
         }
 
         @Transactional(readOnly = true)

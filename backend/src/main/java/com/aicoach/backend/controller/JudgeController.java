@@ -62,7 +62,7 @@ public class JudgeController {
     }
 
     @PostMapping("/{id}/submit")
-    public JudgeService.JudgeResult submit(
+    public SubmissionResult submit(
             @PathVariable Long id,
             @RequestBody CodeRequest request,
             HttpServletRequest servletRequest) {
@@ -98,7 +98,7 @@ public class JudgeController {
                 userId);
 
         // 채점 결과 및 학습 모드 저장
-        submissionService.saveSubmission(
+        var reward = submissionService.saveSubmission(
                 userId,
                 id,
                 request.language(),
@@ -106,8 +106,11 @@ public class JudgeController {
                 result,
                 mode);
 
-        return result;
+        return new SubmissionResult(result.status(), result.output(), result.passed(), result.total(), reward);
     }
+
+    public record SubmissionResult(String status, String output, int passed, int total,
+            com.aicoach.backend.service.ExperienceService.Reward reward) {}
 
     private ResponseStatusException unauthorized() {
         return new ResponseStatusException(
