@@ -82,25 +82,16 @@ public class JudgeService {
                         String code,
                         Long userId) {
 
-                validate(language, code);
-
-                ProblemEntity problem = problemService.getProblem(problemId, userId);
-
-                Result result = executeCode(
-                                language,
-                                code,
-                                problem.getInput());
-
-                return new JudgeResult(
-                                result.status(),
-                                result.output(),
-                                0,
-                                0);
+                return grade(snapshot(problemId, language, code, userId, false), this::executeCode);
         }
 
-        // ==========================================
-        // 코드 제출 및 채점
-        // ==========================================
+        public record TestInput(String input, String expected) {}
+        public record Snapshot(String language, String code, boolean submit, List<TestInput> tests) {}
+
+        @FunctionalInterface
+        public interface Execution {
+                Result run(String language, String code, String input);
+        }
 
         public JudgeResult submit(
                         Long problemId,
@@ -116,10 +107,16 @@ public class JudgeService {
                         String code,
                         Long userId) {
 
-                validate(language, code);
+                return grade(snapshot(problemId, language, code, userId, true), this::executeCode);
+        }
 
-                // 공개 문제 또는 본인의 개인 문제인지 확인
-                problemService.getProblem(problemId, userId);
+        @org.springframework.transaction.annotation.Transactional(readOnly = true)
+        public Snapshot snapshot(Long problemId, String language, String code, Long userId, boolean submit) {
+                validate(language, code);
+                ProblemEntity problem = problemService.getProblem(problemId, userId);
+                if (!submit) {
+                        return new Snapshot(language, code, false, List.of(new TestInput(problem.getInput(), null)));
+                }
 
                 List<ProblemTestCaseEntity> cases = testCaseRepository
                                 .findByProblemIdOrderByIdAsc(problemId);
@@ -138,15 +135,22 @@ public class JudgeService {
                                         "테스트 케이스가 너무 많습니다.");
                 }
 
+                return new Snapshot(language, code, true, cases.stream()
+                                .map(test -> new TestInput(test.getTestInput(), test.getExpectedOutput())).toList());
+        }
+
+        public JudgeResult grade(Snapshot snapshot, Execution execution) {
+                if (!snapshot.submit()) {
+                        Result result = execution.run(snapshot.language(), snapshot.code(), snapshot.tests().getFirst().input());
+                        return new JudgeResult(result.status(), result.output(), 0, 0);
+                }
+                var cases = snapshot.tests();
                 int passed = 0;
                 int total = cases.size();
 
-                for (ProblemTestCaseEntity test : cases) {
+                for (TestInput test : cases) {
 
-                        Result result = executeCode(
-                                        language,
-                                        code,
-                                        test.getTestInput());
+                        Result result = execution.run(snapshot.language(), snapshot.code(), test.input());
 
                         if (!"SUCCESS".equals(result.status())) {
 
@@ -162,7 +166,7 @@ public class JudgeService {
                         String actual = normalize(result.output());
 
                         String expected = normalize(
-                                        test.getExpectedOutput());
+                                        test.expected());
 
                         if (!actual.equals(expected)) {
 

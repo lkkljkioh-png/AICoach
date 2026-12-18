@@ -12,7 +12,7 @@ import java.util.Set;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
-/** One request per loopback connection. Integrity and peer authentication, not encryption. */
+/** Authenticated loopback frames. A pull connection may carry several test cases. */
 public final class LocalProtocol {
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final ScheduledThreadPoolExecutor TIMER =
@@ -71,6 +71,36 @@ public final class LocalProtocol {
     @FunctionalInterface
     public interface Runner {
         Result execute(Request request);
+    }
+
+    // API side: authenticate a fresh pull before reserving any database work.
+    public void authenticatePull(Socket socket) throws IOException {
+        byte[] challenge = nonce();
+        socket.getOutputStream().write(challenge);
+        var in = new DataInputStream(socket.getInputStream());
+        verify(in, sign("pull", challenge));
+    }
+
+    // Worker side. Each case still uses the original mutual authentication protocol.
+    public boolean pull(Socket socket, Runner runner) throws IOException {
+        var in = new DataInputStream(socket.getInputStream());
+        socket.getOutputStream().write(sign("pull", read(in, 32)));
+        boolean received = false;
+        while (in.readBoolean()) {
+            try (var limit = deadline(socket)) {
+                serve(socket, runner);
+            }
+            received = true;
+        }
+        return received;
+    }
+
+    public Result nextCase(Socket socket, Request request) throws IOException {
+        try (var limit = deadline(socket)) {
+            socket.setSoTimeout(2000);
+            socket.getOutputStream().write(1);
+            return call(socket, request);
+        }
     }
 
     public Result call(Socket socket, Request request) throws IOException {

@@ -8,6 +8,9 @@ async function request(url, options = {}) {
     });
 
     if (!response.ok) {
+        if ([429, 503].includes(response.status) && response.headers.get("Retry-After")) {
+            throw new Error("채점 대기열이 가득 찼습니다. 잠시 후 다시 시도해 주세요.");
+        }
         let message = `API 요청 실패 (${response.status})`;
 
         try {
@@ -32,16 +35,17 @@ export function getProblemById(id) {
 }
 
 function postCode(id, action, language, code, learningMode) {
-    return request(`/problems/${id}/${action}`, {
+    const body = JSON.stringify({ language, code, learningMode });
+    const path = `/problems/${id}/${action}`;
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    const requestId = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+    return request(path, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
+            "Idempotency-Key": requestId,
         },
-        body: JSON.stringify({
-            language,
-            code,
-            learningMode,
-        }),
+        body,
     });
 }
 

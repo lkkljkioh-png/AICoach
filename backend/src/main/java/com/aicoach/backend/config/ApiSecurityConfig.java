@@ -68,8 +68,11 @@ public class ApiSecurityConfig implements WebMvcConfigurer {
                         "HEAD")
                 .allowedHeaders(
                         "Content-Type",
+                        "Idempotency-Key",
+                        "Prefer",
                         "Accept",
                         "X-Requested-With")
+                .exposedHeaders("Retry-After")
                 .allowCredentials(true)
                 .maxAge(3600);
     }

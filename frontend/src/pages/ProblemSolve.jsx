@@ -285,6 +285,7 @@ export default function ProblemSolve() {
     const [judgeResult, setJudgeResult] =
         useState(null);
 
+    const judgePending = useRef(false);
     const [isRunning, setIsRunning] =
         useState(false);
 
@@ -751,7 +752,7 @@ export default function ProblemSolve() {
     // Docker 코드 실행
 
     const runCode = async () => {
-        if (isRunning || !draftReady) return;
+        if (judgePending.current || isRunning || !draftReady) return;
 
         setJudgeResult(null);
         setMessage("");
@@ -768,6 +769,7 @@ export default function ProblemSolve() {
             return;
         }
 
+        judgePending.current = true;
         setIsRunning(true);
 
         setRunResult({
@@ -797,6 +799,7 @@ export default function ProblemSolve() {
                 output: err.message,
             });
         } finally {
+            judgePending.current = false;
             setIsRunning(false);
         }
     };
@@ -804,7 +807,7 @@ export default function ProblemSolve() {
     // Docker 코드 제출
 
     const submitCode = async () => {
-        if (isRunning || !draftReady) return;
+        if (judgePending.current || isRunning || !draftReady) return;
 
         setMessage("");
         setJudgeResult(null);
@@ -817,6 +820,7 @@ export default function ProblemSolve() {
             return;
         }
 
+        judgePending.current = true;
         setIsRunning(true);
         setRunResult(null);
 
@@ -889,6 +893,7 @@ export default function ProblemSolve() {
         } catch (err) {
             setMessage(err.message);
         } finally {
+            judgePending.current = false;
             setIsRunning(false);
         }
     };

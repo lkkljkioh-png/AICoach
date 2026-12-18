@@ -29,8 +29,41 @@ public final class JudgeWorker {
         var worker = new JudgeWorker(protocol, new DockerRunner(), capacity);
         try (var listener = new ServerSocket()) {
             listener.bind(LocalProtocol.address(port), 16);
+            if ("true".equalsIgnoreCase(env.get("AICOACH_QUEUE_ENABLED"))) {
+                int apiPort = Integer.parseInt(env.getOrDefault("AICOACH_QUEUE_PORT", "19126"));
+                for (int i = 0; i < capacity; i++) {
+                    Thread.startVirtualThread(() -> worker.poll(apiPort));
+                }
+            }
             System.out.println("Judge worker ready on loopback port " + listener.getLocalPort());
             while (true) worker.accept(listener.accept());
+        }
+    }
+
+    private void poll(int apiPort) {
+        while (!Thread.currentThread().isInterrupted()) {
+            int delay = 350;
+            try (var socket = new Socket()) {
+                socket.connect(LocalProtocol.address(apiPort), 1000);
+                socket.setSoTimeout(5000);
+                if (protocol.pull(socket, this::execute)) delay = 10;
+            } catch (IOException | IllegalArgumentException unavailable) {
+                delay = 1000;
+            }
+            try {
+                Thread.sleep(delay);
+            } catch (InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private LocalProtocol.Result execute(LocalProtocol.Request request) {
+        if (!slots.tryAcquire()) return new Result("BUSY", "");
+        try {
+            return runner.execute(request);
+        } finally {
+            slots.release();
         }
     }
 
@@ -42,14 +75,7 @@ public final class JudgeWorker {
         Thread.startVirtualThread(() -> {
             try (socket; var deadline = LocalProtocol.deadline(socket)) {
                 socket.setSoTimeout(2000);
-                protocol.serve(socket, request -> {
-                    if (!slots.tryAcquire()) return new Result("BUSY", "");
-                    try {
-                        return runner.execute(request);
-                    } finally {
-                        slots.release();
-                    }
-                });
+                protocol.serve(socket, this::execute);
             } catch (IOException | IllegalArgumentException rejected) {
                 // No error details or request contents on unauthenticated connections.
             } finally {

@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -25,6 +26,9 @@ public class JudgeController {
     private final JudgeService judgeService;
     private final SubmissionService submissionService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private JudgeJobsController jobs;
+
     public JudgeController(
             JudgeService judgeService,
             SubmissionService submissionService) {
@@ -40,7 +44,7 @@ public class JudgeController {
     }
 
     @PostMapping("/{id}/run")
-    public JudgeService.JudgeResult run(
+    public ResponseEntity<?> run(
             @PathVariable Long id,
             @RequestBody CodeRequest request,
             HttpServletRequest servletRequest) {
@@ -54,15 +58,16 @@ public class JudgeController {
             userId = idValue;
         }
 
-        return judgeService.run(
+        if (jobs != null) return jobs.dispatch(servletRequest, userId, id, request, "UNKNOWN", false);
+        return ResponseEntity.ok(judgeService.run(
                 id,
                 request.language(),
                 request.code(),
-                userId);
+                userId));
     }
 
     @PostMapping("/{id}/submit")
-    public SubmissionResult submit(
+    public ResponseEntity<?> submit(
             @PathVariable Long id,
             @RequestBody CodeRequest request,
             HttpServletRequest servletRequest) {
@@ -90,6 +95,8 @@ public class JudgeController {
                     "올바르지 않은 학습 모드입니다.");
         }
 
+        if (jobs != null) return jobs.dispatch(servletRequest, userId, id, request, mode, true);
+
         // Docker 채점
         JudgeService.JudgeResult result = judgeService.submit(
                 id,
@@ -106,8 +113,8 @@ public class JudgeController {
                 result,
                 mode);
 
-        return new SubmissionResult(result.status(), result.output(), result.passed(), result.total(),
-                outcome.reward(), outcome.rewardReason());
+        return ResponseEntity.ok(new SubmissionResult(result.status(), result.output(), result.passed(), result.total(),
+                outcome.reward(), outcome.rewardReason()));
     }
 
     public record SubmissionResult(String status, String output, int passed, int total,

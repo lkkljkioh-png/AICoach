@@ -16,7 +16,8 @@ $info.ArgumentList.Add($jar)
 # Do not inherit the API's environment, including DB, admin, cloud and Gemini credentials.
 $info.Environment.Clear()
 foreach ($name in @('PATH','SystemRoot','USERPROFILE','APPDATA','LOCALAPPDATA','HOME','TEMP','TMP',
-        'AICOACH_WORKER_KEY','AICOACH_WORKER_PORT','AICOACH_WORKER_CAPACITY')) {
+        'AICOACH_WORKER_KEY','AICOACH_WORKER_PORT','AICOACH_WORKER_CAPACITY',
+        'AICOACH_QUEUE_ENABLED','AICOACH_QUEUE_PORT')) {
     $value = [Environment]::GetEnvironmentVariable($name)
     if ($value) { $info.Environment[$name] = $value }
 }

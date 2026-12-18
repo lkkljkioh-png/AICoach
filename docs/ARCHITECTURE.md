@@ -1,6 +1,8 @@
 # 제출, XP 및 랭킹
 
-JudgeController가 제출자의 세션 USER_ID를 확인한다. JudgeService는 문제 접근 권한과 테스트 케이스를 확인하고 [독립 채점 Worker](JUDGE_WORKER.md)에 각 입력의 실행을 맡긴다. 출력 비교는 API에서 하고 채점이 끝난 뒤 SubmissionService의 트랜잭션을 시작한다. Worker 연결 실패 시 503을 반환하고 제출을 저장하지 않는다. run은 저장 경로를 거치지 않는다. submit의 기존 status, output, passed, total에 reward가 추가된다. 지급 시 xp, levelUp, level을 반환하고 그 외에는 null이다.
+[MySQL 작업 대기열](JUDGE_QUEUE.md)을 활성화하면 일반 run과 submit은 접수 당시의 입력을 저장하고 Worker가 로컬 API로 작업을 요청한다. 이 모드에서 Worker 중단 시 작업은 대기 또는 제한된 재시도로 복구한다. 제출과 XP 저장은 유효한 작업의 결과 확정 트랜잭션 안에서만 진행한다. AI 비교와 생성 문제 검증은 직접 호출을 유지한다.
+
+기본 직접 호출 모드에서는 JudgeController가 제출자의 세션 USER_ID를 확인한다. JudgeService는 문제 접근 권한과 테스트 케이스를 확인하고 [독립 채점 Worker](JUDGE_WORKER.md)에 각 입력의 실행을 맡긴다. 출력 비교는 API에서 하고 채점이 끝난 뒤 SubmissionService의 트랜잭션을 시작한다. Worker 연결 실패 시 503을 반환하고 제출을 저장하지 않는다. run은 저장 경로를 거치지 않는다. submit의 기존 status, output, passed, total에 reward가 추가된다. 지급 시 xp, levelUp, level을 반환하고 그 외에는 null이다.
 
 ACCEPTED일 때 users 행을 FOR UPDATE로 잠그고 제출을 flush한다. 같은 트랜잭션의 JdbcTemplate이 공개 여부와 개인 소유 관계를 확인하고 submitted_at, id 순 첫 정답만 experience에 삽입한다. 사용자와 문제의 복합 PK 및 제출 ID UNIQUE로 중복을 차단한다. 재시도 시 제출 기록 자체는 추가된다. 사유는 FIRST_PUBLIC_ACCEPTED다. EASY, MEDIUM, HARD는 각각 10, 20, 40 XP다. 누적 XP 합에서 25 × (레벨 − 1) × (레벨 + 2)를 경계로 레벨을 계산한다.
 
