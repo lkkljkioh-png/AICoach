@@ -205,7 +205,7 @@ public class AIFeedbackService {
         } catch (RestClientException e) {
 
             System.err.println(
-                    "[Gemini] 연결 오류: " + e.getMessage());
+                    "[Gemini] 연결 오류: " + e.getClass().getSimpleName());
 
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,

@@ -324,6 +324,8 @@ public class JudgeService {
 
                 List<String> command = new ArrayList<>(List.of(
                                 "docker", "run",
+                                "--pull=never",
+                                "--log-driver=none",
                                 "--rm",
                                 "--name", containerName,
                                 "--network", "none",
@@ -622,11 +624,10 @@ public class JudgeService {
 
                 } catch (InterruptedException e) {
 
-                        Thread.currentThread().interrupt();
-
                         process.destroyForcibly();
 
                         cleanupContainer(containerName);
+                        Thread.currentThread().interrupt();
 
                         throw new ResponseStatusException(
                                         HttpStatus.INTERNAL_SERVER_ERROR,
@@ -655,6 +656,7 @@ public class JudgeService {
                                         TimeUnit.SECONDS)) {
 
                                 cleanup.destroyForcibly();
+                                System.err.println("컨테이너 정리 시간 초과: " + name);
                         }
 
                 } catch (IOException e) {

@@ -9,6 +9,7 @@ import jakarta.servlet.http.HttpSession;
 
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
+import org.springframework.web.servlet.HandlerMapping;
 
 @Component
 public class ApiRateLimitInterceptor
@@ -28,7 +29,9 @@ public class ApiRateLimitInterceptor
             HttpServletResponse response,
             Object handler) {
 
-        if (request.getRequestURI().startsWith("/api/rankings")) {
+        Object mapping = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
+        String path = mapping == null ? request.getRequestURI() : mapping.toString();
+        if (path.startsWith("/api/rankings")) {
             limiter.checkAndConsume(Feature.RANKING, "ip:" + request.getRemoteAddr());
             return true;
         }
@@ -38,8 +41,6 @@ public class ApiRateLimitInterceptor
 
             return true;
         }
-
-        String path = request.getRequestURI();
 
         String ip = request.getRemoteAddr();
 
@@ -61,19 +62,19 @@ public class ApiRateLimitInterceptor
             limiter.checkAndConsume(
                     Feature.SIGNUP, ipKey);
 
-        } else if (path.matches("/api/problems/\\d+/run")) {
+        } else if ("/api/problems/{id}/run".equals(path) || path.matches("/api/problems/\\d+/run")) {
 
             limiter.checkAndConsume(
                     Feature.RUN, userKey);
 
-        } else if (path.matches("/api/problems/\\d+/submit")) {
+        } else if ("/api/problems/{id}/submit".equals(path) || path.matches("/api/problems/\\d+/submit")) {
 
             if (userId != null) {
                 limiter.checkAndConsume(
                         Feature.SUBMIT, userKey);
             }
 
-        } else if (path.matches(
+        } else if ("/api/ai-learning/sessions/{sessionId}/compare".equals(path) || path.matches(
                 "/api/ai-learning/sessions/\\d+/compare")) {
 
             if (userId != null) {

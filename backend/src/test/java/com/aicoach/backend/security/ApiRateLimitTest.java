@@ -52,6 +52,18 @@ class ApiRateLimitTest {
     }
 
     @Test
+    void usesMvcMappingForRateLimitAcrossContextPaths() {
+        var request = new MockHttpServletRequest("POST", "/coach/api/problems/1/run");
+        request.setContextPath("/coach");
+        request.setAttribute(org.springframework.web.servlet.HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE,
+                "/api/problems/{id}/run");
+        var response = new MockHttpServletResponse();
+        for (int i = 0; i < 30; i++) assertTrue(interceptor.preHandle(request, response, this));
+        assertEquals(429, assertThrows(ResponseStatusException.class,
+                () -> interceptor.preHandle(request, response, this)).getStatusCode().value());
+    }
+
+    @Test
     void loginLimit() {
 
         consume(Feature.LOGIN, "ip:127.0.0.1", 10);

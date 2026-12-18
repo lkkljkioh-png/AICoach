@@ -12,6 +12,8 @@ import com.aicoach.backend.repository.SubmissionRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
@@ -24,6 +26,8 @@ public class PersonalizedProblemService {
     public static final int MAX_PERSONAL_PROBLEMS = 30;
 
     private final AuthService authService;
+    private final TransactionTemplate transactions;
+    private final JdbcTemplate db;
 
     private final AIProblemStorageService storageService;
 
@@ -41,7 +45,7 @@ public class PersonalizedProblemService {
             ProblemRepository problemRepository,
             ProblemTestCaseRepository testCaseRepository,
             SubmissionRepository submissionRepository,
-            AuthService authService) {
+            AuthService authService, TransactionTemplate transactions, JdbcTemplate db) {
 
         this.storageService = storageService;
         this.ownerRepository = ownerRepository;
@@ -49,6 +53,8 @@ public class PersonalizedProblemService {
         this.testCaseRepository = testCaseRepository;
         this.submissionRepository = submissionRepository;
         this.authService = authService;
+        this.transactions = transactions;
+        this.db = db;
     }
 
     // ==========================================
@@ -88,7 +94,6 @@ public class PersonalizedProblemService {
     // Docker 검증 및 개인 문제 저장
     // ==========================================
 
-    @Transactional
     public AIProblemStorageService.SaveResponse save(
             Long userId,
             AIProblemGenerationService.GeneratedProblem problem) {
@@ -96,16 +101,21 @@ public class PersonalizedProblemService {
         // 저장 전 한도 재확인
         checkProblemLimit(userId);
 
-        // 다국어 Docker 검증 및 문제 저장
-        AIProblemStorageService.SaveResponse saved = storageService.saveVerifiedProblem(problem);
+        var verified = storageService.verify(problem);
+        return transactions.execute(status -> {
+            lockQuota(userId);
+            checkProblemLimit(userId);
+            var saved = storageService.persist(verified);
+            ownerRepository.save(new PersonalProblemOwner(saved.problemId(), userId));
+            return saved;
+        });
+    }
 
-        // 개인 문제 소유권 등록
-        ownerRepository.save(
-                new PersonalProblemOwner(
-                        saved.problemId(),
-                        userId));
-
-        return saved;
+    // Lock before any snapshot read so a waiting transaction sees the latest count.
+    private void lockQuota(Long userId) {
+        if (db.queryForList("SELECT id FROM users WHERE id=? FOR UPDATE", Long.class, userId).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "로그인이 필요합니다.");
+        }
     }
 
     // ==========================================
@@ -218,6 +228,7 @@ public class PersonalizedProblemService {
             Long userId,
             Long problemId) {
 
+        lockQuota(userId);
         PersonalProblemOwner owner = findOwnedProblem(userId, problemId);
 
         // 이미 활성 상태라면 기존 상태 유지

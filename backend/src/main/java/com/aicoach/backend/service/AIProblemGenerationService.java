@@ -493,10 +493,6 @@ public class AIProblemGenerationService {
             validateProblem(problem);
 
             System.out.println(
-                    "[AI PROBLEM] 생성 성공: "
-                            + problem.title());
-
-            System.out.println(
                     "[AI PROBLEM] 난이도: "
                             + problem.level());
 
@@ -515,9 +511,7 @@ public class AIProblemGenerationService {
 
             System.err.println(
                     "[GENERATION_VALIDATION_ERROR] "
-                            + e.getStatusCode()
-                            + " / "
-                            + e.getReason());
+                            + e.getStatusCode());
 
             throw e;
 

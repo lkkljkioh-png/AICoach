@@ -9,6 +9,7 @@ import com.aicoach.backend.repository.ProblemTestCaseRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.HashSet;
@@ -32,15 +33,18 @@ public class AIProblemStorageService {
     private final ProblemTestCaseRepository testCaseRepository;
 
     private final JudgeService judgeService;
+    private final TransactionTemplate transactions;
 
     public AIProblemStorageService(
             ProblemRepository problemRepository,
             ProblemTestCaseRepository testCaseRepository,
-            JudgeService judgeService) {
+            JudgeService judgeService,
+            TransactionTemplate transactions) {
 
         this.problemRepository = problemRepository;
         this.testCaseRepository = testCaseRepository;
         this.judgeService = judgeService;
+        this.transactions = transactions;
     }
 
     // 문제 저장 및 검증 결과
@@ -54,9 +58,15 @@ public class AIProblemStorageService {
     }
 
     // 다국어 정답 코드 검증 및 문제 저장
-    @Transactional
     public SaveResponse saveVerifiedProblem(
             AIProblemGenerationService.GeneratedProblem generated) {
+        var verified = verify(generated);
+        return transactions.execute(status -> persist(verified));
+    }
+
+    record VerifiedProblem(AIProblemGenerationService.GeneratedProblem data, int passed, int total) {}
+
+    VerifiedProblem verify(AIProblemGenerationService.GeneratedProblem generated) {
 
         // 생성된 문제 데이터 검증
         validateGeneratedData(generated);
@@ -65,10 +75,6 @@ public class AIProblemStorageService {
 
         int totalPassed = 0;
         int totalTests = 0;
-
-        System.out.println(
-                "[AI VALIDATION] 문제 검증 시작: "
-                        + generated.title());
 
         // 5개 언어의 정답 코드 Docker 검증
         for (String language : LANGUAGES) {
@@ -139,7 +145,14 @@ public class AIProblemStorageService {
                         + "/"
                         + totalTests);
 
-        // 모든 검증을 통과한 문제만 저장
+        return new VerifiedProblem(generated, totalPassed, totalTests);
+    }
+
+    // Called in the same transaction as the ownership insert for personal problems.
+    SaveResponse persist(VerifiedProblem verified) {
+        var generated = verified.data();
+        int totalPassed = verified.passed();
+        int totalTests = verified.total();
         ProblemEntity problem = new ProblemEntity(
                 generated.title(),
                 generated.level(),
@@ -173,10 +186,6 @@ public class AIProblemStorageService {
         System.out.println(
                 "[AI PROBLEM STORAGE] 문제 ID: "
                         + saved.getId());
-
-        System.out.println(
-                "[AI PROBLEM STORAGE] 제목: "
-                        + saved.getTitle());
 
         System.out.println(
                 "[AI PROBLEM STORAGE] 지원 언어: "
@@ -443,9 +452,6 @@ public class AIProblemStorageService {
                 "[AI PROBLEM STORAGE] 문제 ID: "
                         + problem.getId());
 
-        System.out.println(
-                "[AI PROBLEM STORAGE] 제목: "
-                        + problem.getTitle());
 
         return new SaveResponse(
                 problem.getId(),
