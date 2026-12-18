@@ -130,6 +130,14 @@ public class JudgeQueue {
                 .stream().findFirst().orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
     }
 
+    // A lost POST response must never force the browser to submit the code again.
+    public Ticket findByRequest(String owner, String key) {
+        return db.query("SELECT id FROM judge_jobs WHERE owner_key=? AND request_key=?",
+                (rs, row) -> rs.getString(1), owner, key).stream().findFirst()
+                .map(id -> get(owner, id))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+    }
+
     public Ticket cancel(String owner, String id) {
         db.update("UPDATE judge_jobs SET state='CANCELLED'," + RELEASE
                 + " WHERE id=? AND owner_key=? AND state IN ('RUNNING','QUEUED')", id, owner);
@@ -166,6 +174,11 @@ public class JudgeQueue {
         tx.executeWithoutResult(status -> {
             if (db.queryForList("SELECT id FROM judge_jobs " + VALID + " FOR UPDATE",
                     String.class, job.id(), job.token()).isEmpty()) return;
+            // MySQL REPEATABLE READ fixes the snapshot at the first non-locking read.
+            // Wait for competing XP writes before getProblem creates that snapshot.
+            if (job.snapshot().submit() && "ACCEPTED".equals(result.status())) {
+                db.queryForObject("SELECT id FROM users WHERE id=? FOR UPDATE", Long.class, job.user());
+            }
             problems.getProblem(job.problem(), job.user());
             Object response = result;
             Long submissionId = null;

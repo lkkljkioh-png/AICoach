@@ -1,0 +1,33 @@
+.judge-job {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    color: #245abc;
+    background: #eff6ff;
+    border-radius: 12px;
+    padding: 13px 16px;
+    margin: 12px 0;
+    font-size: 14px;
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+}
+.judge-job[data-state="QUEUED"] { color: #895207; background: #fff7e3; }
+.judge-job[data-state="COMPLETED"] { color: #11644d; background: #ecfdf5; }
+.judge-job[data-state="FAILED"], .judge-job[data-state="TIMEOUT"] { color: #ae3030; background: #fff1f2; }
+.judge-job[data-state="CANCELLED"] { color: #475569; background: #f1f5f9; }
+.judge-job span { display: block; font-size: 13px; }
+.judge-job svg, .judge-job button { flex: none; }
+.judge-job button {
+    margin-left: auto;
+    color: inherit;
+    background: white;
+    font: inherit;
+    border: 1px solid currentColor;
+    border-radius: 8px;
+    padding: 7px 11px;
+    cursor: pointer;
+}
+@media (prefers-reduced-motion: no-preference) {
+    .judge-job .lucide-loader-circle { animation: job-spin 1s linear infinite; }
+}
+@keyframes job-spin { to { transform: rotate(360deg); } }

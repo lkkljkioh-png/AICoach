@@ -20,7 +20,7 @@ async function request(url, options = {}) {
             // JSON이 아닌 오류 응답 처리
         }
 
-        throw new Error(message);
+        throw Object.assign(new Error(message), { status: response.status });
     }
 
     return response.json();
@@ -34,19 +34,32 @@ export function getProblemById(id) {
     return request(`/problems/${id}`);
 }
 
-function postCode(id, action, language, code, learningMode) {
+export function judgeRequestId() {
+    const bytes = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function postCode(id, action, language, code, learningMode, requestId = judgeRequestId()) {
     const body = JSON.stringify({ language, code, learningMode });
     const path = `/problems/${id}/${action}`;
-    const bytes = crypto.getRandomValues(new Uint8Array(16));
-    const requestId = Array.from(bytes, byte => byte.toString(16).padStart(2, "0")).join("");
     return request(path, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
             "Idempotency-Key": requestId,
+            Prefer: "respond-async",
         },
         body,
     });
+}
+
+export function getJudgeJob({ jobId, requestId }, signal) {
+    const path = jobId ? encodeURIComponent(jobId) : `request/${encodeURIComponent(requestId)}`;
+    return request(`/judge/jobs/${path}`, { signal, cache: "no-store" });
+}
+
+export function cancelJudgeJob(jobId, signal) {
+    return request(`/judge/jobs/${encodeURIComponent(jobId)}/cancel`, { method: "POST", signal });
 }
 
 export function runProblem(id, language, code) {

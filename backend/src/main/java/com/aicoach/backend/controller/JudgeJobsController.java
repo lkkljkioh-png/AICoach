@@ -41,6 +41,11 @@ public class JudgeJobsController {
         return queue.get(owner(request, false), id.toString());
     }
 
+    @GetMapping("/request/{key:[0-9a-f]{32}}")
+    public JudgeQueue.Ticket byRequest(@PathVariable String key, HttpServletRequest request) {
+        return queue.findByRequest(owner(request, false), key);
+    }
+
     @PostMapping("/{id}/cancel")
     public JudgeQueue.Ticket cancel(@PathVariable UUID id, HttpServletRequest request) {
         return queue.cancel(owner(request, false), id.toString());

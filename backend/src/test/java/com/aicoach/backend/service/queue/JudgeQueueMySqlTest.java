@@ -100,6 +100,9 @@ class JudgeQueueMySqlTest {
             var ids = race(submit).stream().map(JudgeQueue.Ticket::jobId).distinct().toList();
             assertEquals(1, ids.size());
             String id = ids.getFirst();
+            assertEquals(id, queue.findByRequest(owner, "same").jobId());
+            assertEquals(404, assertThrows(ResponseStatusException.class, () ->
+                    queue.findByRequest("u:2", "same")).getStatusCode().value());
             assertEquals(404, assertThrows(ResponseStatusException.class, () -> queue.get("u:2", id)).getStatusCode().value());
             assertEquals(404, assertThrows(ResponseStatusException.class, () -> queue.cancel("u:2", id)).getStatusCode().value());
             assertEquals(409, assertThrows(ResponseStatusException.class, () ->
@@ -145,6 +148,25 @@ class JudgeQueueMySqlTest {
             }
             assertEquals("FAILED", queue.get("g:1",guest.jobId()).jobStatus());
             assertNull(queue.claim());
+
+            // Different jobs from one student can finish at the same time.
+            db.update("INSERT INTO users(id,created_at,email,nickname,password_hash) VALUES(2,NOW(),'other@example.invalid','other','x')");
+            var left = queue.enqueue("u:2",2L,"left",1,"Python","print(2)","DIRECT",true);
+            var right = queue.enqueue("u:2",2L,"right",1,"Python","print(2)","DIRECT",true);
+            var pending = new java.util.concurrent.ConcurrentLinkedQueue<>(List.of(queue.claim(), queue.claim()));
+            race(() -> {
+                var job = pending.poll();
+                if (job != null) queue.finish(job, accepted);
+                return true;
+            });
+            var reasons = new ArrayList<String>();
+            for (var ticket : List.of(left, right)) {
+                var result = queue.get("u:2", ticket.jobId()).result();
+                reasons.add(result.path("reward").path("xp").asInt(0) == 10
+                        ? "PAID" : result.path("rewardReason").asString());
+            }
+            assertEquals(Set.of("PAID", "ALREADY_EARNED"), new HashSet<>(reasons));
+            assertEquals(10, db.queryForObject("SELECT SUM(xp) FROM experience WHERE user_id=2", Integer.class));
         }
     }
 

@@ -17,6 +17,13 @@ async function handleResponse(response) {
     return response.json();
 }
 
+export async function getAILearningSession(id) {
+    return handleResponse(await fetch(
+        `${API_BASE}/ai-learning/sessions/${encodeURIComponent(id)}`,
+        { credentials: "include", signal: AbortSignal.timeout(5000) }
+    ));
+}
+
 // AI 제안 코드 선택 시 원본 저장
 export async function createAILearningSession({
     problemId,

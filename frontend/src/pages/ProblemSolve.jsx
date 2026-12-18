@@ -20,16 +20,14 @@ import AIFeedback from "../components/AIFeedback.jsx";
 import AICodingWorkspace from "../components/AICodingWorkspace.jsx";
 import AICodeComparison from "../components/AICodeComparison.jsx";
 
-import {
-    getProblemById,
-    runProblem,
-    submitProblem,
-} from "../api/problemsApi.js";
+import { getProblemById } from "../api/problemsApi.js";
+import useJudgeJob, { readReceipt, receiptKey } from "../hooks/useJudgeJob.js";
+import JudgeJobStatus from "../components/JudgeJobStatus.jsx";
 
 import { getCurrentUser } from "../api/authApi.js";
 import { getDrafts, saveDrafts } from "../api/draftsApi.js";
 import { getSubmissionById } from "../api/submissionsApi.js";
-import { saveAIRevisedCode } from "../api/aiLearningSessionApi.js";
+import { getAILearningSession, saveAIRevisedCode } from "../api/aiLearningSessionApi.js";
 
 import "../styles/ProblemSolve.css";
 import "../styles/Rankings.css";
@@ -180,7 +178,7 @@ export default function ProblemSolve() {
         window.location.search
     );
 
-    const initialLanguage = params.get("language");
+    const [initialLanguage] = useState(() => params.get("language"));
     const submissionParam = params.get("submission");
 
     const STORAGE_KEY =
@@ -279,15 +277,14 @@ export default function ProblemSolve() {
     const [message, setMessage] =
         useState("");
 
-    const [runResult, setRunResult] =
-        useState(null);
-
-    const [judgeResult, setJudgeResult] =
-        useState(null);
-
-    const judgePending = useRef(false);
-    const [isRunning, setIsRunning] =
-        useState(false);
+    const { job, pending: isRunning, stale, start, cancel, cancelling, recover } =
+        useJudgeJob({ problemId, user: draftUserId, code, language, mode: learningMode, sessionId: aiSession?.id });
+    const verdict = !stale && job?.state === "COMPLETED" ? job.result : null;
+    const judgeResult = job?.receipt.action === "submit" ? verdict : null;
+    const runResult = job?.receipt.action === "run" && verdict ? {
+        status: verdict.status === "SUCCESS" ? "success" : "error",
+        output: verdict.output || "(출력 없음)",
+    } : null;
 
     const [restoringSubmission, setRestoringSubmission] =
         useState(false);
@@ -310,8 +307,6 @@ export default function ProblemSolve() {
         setLearningMode(mode);
 
         setMessage("");
-        setRunResult(null);
-        setJudgeResult(null);
 
         try {
             localStorage.setItem(
@@ -361,25 +356,43 @@ export default function ProblemSolve() {
 
                 if (!active) return;
 
-                if (user) {
-                    const remoteCodes =
-                        await getDrafts(problemId);
-
+                const drafts = user ? normalizeCodes(await getDrafts(problemId)) : readLocalDraft(STORAGE_KEY);
+                if (!active) return;
+                const key = receiptKey(problemId, user?.id);
+                const saved = readReceipt(key);
+                let edits;
+                try {
+                    const snapshot = JSON.parse(sessionStorage.getItem(key + ":edits"));
+                    if (saved && snapshot?.requestId === saved.requestId) edits = snapshot;
+                    sessionStorage.removeItem(key + ":edits");
+                } catch { /* Ignore unavailable storage. */ }
+                const restored = edits?.codes ? normalizeCodes(edits.codes) : drafts;
+                setCodes(restored);
+                setDraftUserId(user?.id ?? null);
+                if (saved && LANGUAGES.includes(saved.language)) {
+                    if (!initialLanguage) setLanguage(saved.language);
+                    let source = restored[saved.language] ?? STARTER_CODE[saved.language];
+                    if (saved.mode === "ai") {
+                        source = edits?.language === saved.language && edits.sessionId === saved.sessionId
+                            ? edits.aiCode : undefined;
+                        if (source === undefined && saved.sessionId) {
+                            const session = await getAILearningSession(saved.sessionId).catch(() => null);
+                            if (!active) return;
+                            if (session?.problemId === problemId && session.language === saved.language)
+                                source = session.revisedCode ?? session.originalCode;
+                        }
+                        if (typeof source === "string" && (!initialLanguage || initialLanguage === saved.language)) {
+                            setAiCode(source);
+                            if (saved.sessionId) setAiSession({ id: saved.sessionId, problemId, language: saved.language });
+                            setAiEditorReady(true);
+                        }
+                    }
+                    await recover(saved, source ?? "");
                     if (!active) return;
-
-                    setCodes(normalizeCodes(remoteCodes));
-                    setDraftUserId(user.id);
-                } else {
-                    const localCodes =
-                        readLocalDraft(STORAGE_KEY);
-
-                    setCodes(localCodes);
-                    setDraftUserId(null);
                 }
+                skipInitialSave.current = !edits?.codes;
 
-                skipInitialSave.current = true;
-
-                setDraftSaveStatus("saved");
+                setDraftSaveStatus(edits?.codes ? "saving" : "saved");
                 setDraftReady(true);
 
             } catch (err) {
@@ -406,7 +419,31 @@ export default function ProblemSolve() {
         return () => {
             active = false;
         };
-    }, [problemId, STORAGE_KEY]);
+    }, [problemId, STORAGE_KEY, recover, initialLanguage]);
+
+    // Keep edits that have not reached the normal autosave timer on navigation.
+    useEffect(() => {
+        if (!draftReady || !job) return;
+        const key = receiptKey(problemId, draftUserId) + ":edits";
+        function stash() {
+            try {
+                const stashAI = learningMode === "ai" && (aiRevisionStatus !== "saved" || !aiSession);
+                if (draftSaveStatus === "saved" && !stashAI) {
+                    sessionStorage.removeItem(key);
+                    return;
+                }
+                sessionStorage.setItem(key, JSON.stringify({
+                    requestId: job.receipt.requestId,
+                    codes: draftSaveStatus !== "saved" ? codes : undefined,
+                    aiCode: stashAI ? aiCode : undefined,
+                    sessionId: aiSession?.id,
+                    language,
+                }));
+            } catch { /* Normal autosave remains available. */ }
+        }
+        window.addEventListener("pagehide", stash);
+        return () => window.removeEventListener("pagehide", stash);
+    }, [draftReady, job, problemId, draftUserId, draftSaveStatus, codes, learningMode, aiCode, language, aiSession, aiRevisionStatus]);
 
     // 직접 코딩 코드 자동 저장
 
@@ -566,8 +603,6 @@ export default function ProblemSolve() {
         setAiRevisionStatus("idle");
         setAiRevisionError("");
 
-        setRunResult(null);
-        setJudgeResult(null);
         setMessage("");
 
         setAiEditorReady(false);
@@ -619,8 +654,6 @@ export default function ProblemSolve() {
         }
 
         setMessage("");
-        setRunResult(null);
-        setJudgeResult(null);
     };
 
     // 코드 초기화
@@ -655,8 +688,6 @@ export default function ProblemSolve() {
         setAiRevisionStatus("saving");
         setAiRevisionError("");
 
-        setRunResult(null);
-        setJudgeResult(null);
 
         setAiEditorReady(true);
 
@@ -749,98 +780,16 @@ export default function ProblemSolve() {
         }
     };
 
-    // Docker 코드 실행
-
-    const runCode = async () => {
-        if (judgePending.current || isRunning || !draftReady) return;
-
-        setJudgeResult(null);
-        setMessage("");
-
-        if (
-            !code.trim() ||
-            code === STARTER_CODE[language]
-        ) {
-            setRunResult({
-                status: "error",
-                output: "먼저 코드를 작성해 주세요.",
-            });
-
-            return;
-        }
-
-        judgePending.current = true;
-        setIsRunning(true);
-
-        setRunResult({
-            status: "info",
-            output: "코드를 실행하고 있습니다...",
-        });
-
-        try {
-            const result = await runProblem(
-                problemId,
-                language,
-                code
-            );
-
-            setRunResult({
-                status:
-                    result.status === "SUCCESS"
-                        ? "success"
-                        : "error",
-
-                output:
-                    result.output || "(출력 없음)",
-            });
-        } catch (err) {
-            setRunResult({
-                status: "error",
-                output: err.message,
-            });
-        } finally {
-            judgePending.current = false;
-            setIsRunning(false);
-        }
-    };
-
-    // Docker 코드 제출
-
-    const submitCode = async () => {
-        if (judgePending.current || isRunning || !draftReady) return;
-
-        setMessage("");
-        setJudgeResult(null);
-
-        if (
-            !code.trim() ||
-            code === STARTER_CODE[language]
-        ) {
+    const startJudge = async (action) => {
+        if (!draftReady || isRunning) return;
+        if (!code.trim() || code === STARTER_CODE[language]) {
             setMessage("먼저 코드를 작성해 주세요.");
             return;
         }
 
-        judgePending.current = true;
-        setIsRunning(true);
-        setRunResult(null);
-
-        try {
-            const result = await submitProblem(
-                problemId,
-                language,
-                code,
-                learningMode === "ai" ? "AI" : "DIRECT"
-            );
-
-            setJudgeResult({
-                reward: result.reward,
-                rewardReason: result.rewardReason,
-                status: result.status,
-                passed: result.passed ?? 0,
-                total: result.total ?? 0,
-                output: result.output ?? "",
-            });
-
+        setMessage("");
+        start(action);
+        if (action === "submit") {
             // AI 학습 모드 제출 시 수정 코드 최종 저장
 
             if (
@@ -890,15 +839,16 @@ export default function ProblemSolve() {
                     }
                 }
             }
-        } catch (err) {
-            setMessage(err.message);
-        } finally {
-            judgePending.current = false;
-            setIsRunning(false);
         }
     };
 
-    // 직접 코딩 저장 상태 표시
+    const runCode = () => startJudge("run");
+    const submitCode = () => startJudge("submit");
+    const jobStatus = job && (
+        <JudgeJobStatus {...{ job, stale, cancel, cancelling }}
+            verdict={JUDGE_LABELS[job.result?.status] ?? job.result?.status} />
+    );
+
 
     const renderSaveStatus = () => {
         if (draftSaveStatus === "loading") {
@@ -1191,7 +1141,7 @@ export default function ProblemSolve() {
                         {/* 오른쪽 학습 작업 영역 */}
 
                         <div className="solve-right-column">
-
+                            {!showEditor && jobStatus}
                             {/* AI 활용 학습 */}
 
                             {learningMode === "ai" && (
@@ -1386,7 +1336,7 @@ export default function ProblemSolve() {
                                                 }
                                             >
                                                 <Play size={16} />
-                                                실행하기
+                                                {isRunning && job.receipt.action === "run" ? "처리 중..." : "실행하기"}
                                             </button>
 
                                             <button
@@ -1399,16 +1349,16 @@ export default function ProblemSolve() {
                                             >
                                                 <Send size={16} />
 
-                                                {isRunning
+                                                {isRunning && job.receipt.action === "submit"
                                                     ? "처리 중..."
                                                     : "제출하기"}
                                             </button>
                                         </div>
                                     </div>
 
-                                    {/* 실행 결과 */}
+                                    {jobStatus}
 
-                                    <div className="solve-result-panel">
+                                    {(!job || runResult) && <div className="solve-result-panel">
                                         <div className="solve-result-header">
                                             <span className="solve-result-dot" />
                                             <h3>실행 결과</h3>
@@ -1428,7 +1378,7 @@ export default function ProblemSolve() {
                                                 </p>
                                             )}
                                         </div>
-                                    </div>
+                                    </div>}
 
                                     {/* Docker 제출 채점 결과 */}
 
