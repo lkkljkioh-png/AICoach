@@ -18,6 +18,7 @@ repositories {
 }
 
 dependencies {
+    implementation project(':judge-protocol')
 
     // Spring Web MVC
     implementation 'org.springframework.boot:spring-boot-starter-webmvc'

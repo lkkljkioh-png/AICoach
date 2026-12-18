@@ -1,3 +1,33 @@
+# 2026-12-18 독립 채점 Worker 1단계 QA
+
+기존 기준은 9e22101이다. [실행 방법과 코드 위치](JUDGE_WORKER.md)를 참고한다. 테스트에는 로컬 루프백에 연결한 일회용 MySQL 8, 기존 migration-qa 프로필과 V1~V3, 예제 문제만 사용했다. 기존 DB의 데이터를 직접 조회하거나 변경하지 않았다. 신규 마이그레이션을 추가하지 않았다.
+
+| 검사 | 결과 |
+|---|---|
+| API 및 Worker 빌드 | bootJar 및 :judge-worker:jar 성공. API JAR에는 공통 통신 모듈만 들어가며 DockerRunner와 JudgeWorker는 별도 JAR에서 확인 |
+| 분리 전 기준 재검사 | 첫 실행은 36건 통과, 마지막 제출 이력 조회가 120초 후 실패했다. 실행 중 같은 경로에 새 빌드가 생성되어 원인을 확정할 수 없다. 9e22101의 backend를 별도 폴더에서 빌드하고 새 일회용 MySQL로 재실행해 동일 37/37 통과. Worker 적용 후에도 37/37 통과 |
+| 전체 JUnit | 기존 205건, API 연결 실패 2건, Worker 6건으로 213건 통과. XML 합계 실패·오류·건너뜀 0. 기존 격리 MySQL 관리자 7건 포함 |
+| 통합 Playwright | 122/122 통과. judge 37, docker-resource 12, docker-security 10, experience 1, admin 20, personal-problem 42 |
+| Worker 중단 Playwright | 1/1 통과. 별도 Java 프로세스를 종료하고 일반 회원가입·로그인·세션·문제 상세·Q&A 조회 200 계열 확인. 실행·제출은 503이며 내부 접속 정보와 코드 미노출 확인 |
+| 저장 데이터 | Worker 종료 직전과 종료 후 격리 DB의 사용자 ID·역할, 제출 ID·사용자·상태, XP 사용자·문제·제출·지급량·시각 비교. 신규 QA 사용자 1명 외 차이 없음 |
+| 프런트엔드 | npm run lint 통과. UI 변경 없음 |
+
+기존 채점 37건은 5개 언어별 정답·오답·문법 또는 컴파일 오류·실행 오류·시간 초과·빈 코드·길이 제한, 미지원 언어 및 제출 기록을 검사한다. 비교 기준은 동일한 테스트의 기대값이다. 실행 로그 전체나 모든 임의 코드 출력을 바이트 단위로 대조하지 않았다.
+
+신규 JUnit은 잘못된 키, 잘못된 서명·길이, 요청·응답 범위, 동시 실행 슬롯 회수, 한글 전달 및 5개 언어 공통 Docker 옵션을 확인한다. 실행 중단 검사는 접수 직전 Worker를 종료한 상황이다. 테스트용 API는 QA 전용 한도 배수 20과 Origin 누락 허용을 사용했다. 실서비스 연결, 자연적인 세션 만료, 강제 종료 시 실행 중 컨테이너 회수, 호스트 분리, 실시간 Gemini 호출, 전체 과거 Playwright 329건 재실행은 이번 범위에서 검증하지 않았다.
+
+## 재현 절차
+
+1. backend에서 AICOACH_MYSQL_TESTS를 1로 설정하고 ./gradlew.bat test :judge-worker:test --offline --rerun-tasks 를 실행한다. Docker의 mysql:8.0 이미지가 필요하다.
+2. 신규 일회용 DB와 QA 서버를 준비하고 Worker를 별도 프로세스로 시작한다. 격리된 DB임을 확인한 경우에만 AICOACH_QA_ISOLATED를 1로 설정한다. 관리자 초기화는 기존 운영 절차에 따라 일회용 DB에서만 진행하고 비밀정보는 출력하지 않는다.
+3. frontend에서 아래 6개 파일을 실행한다. 로컬 API는 8080, Vite는 5173이다. QA 쿠키 이름은 AICOACH_QA_SESSION이다. 별도 출력 경로를 사용하고 추적은 비활성화한다.
+
+```powershell
+node node_modules/@playwright/test/cli.js test -c playwright.qa.config.mjs --trace=off --reporter=list --output=node_modules/.worker-after --timeout=120000 'experience|judge.spec|docker-resource|docker-security|admin.spec|personal-problem'
+```
+
+4. Worker만 종료하고 AICOACH_QA_WORKER_DOWN을 1로 설정한다. 동일 명령에서 마지막 필터를 worker-offline으로 바꾸고 별도 출력 경로를 사용한다. 테스트 종료 후 이번에 준비한 QA 서비스와 일회용 DB만 종료한다.
+
 # 2026-12-18 공개 전 1차 QA
 
 [위험 분류 및 수정 근거](PREDEPLOY_AUDIT.md)
