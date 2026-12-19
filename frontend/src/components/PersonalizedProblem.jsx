@@ -1,3 +1,4 @@
+import { useProblemJob } from "../hooks/useProblemJob.js";
 import { useEffect, useState } from "react";
 import {
     Sparkles,
@@ -49,8 +50,17 @@ export default function PersonalizedProblem({
     const [category, setCategory] = useState("구현");
 
     const [result, setResult] = useState(null);
-    const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
+    const [posting, setLoading] = useState(false);
+    const job = useProblemJob(false, (_kind, data) => {
+        if (!data?.problem || !data?.savedProblem?.problemId ||
+            data.savedProblem.validationStatus !== "ACCEPTED") {
+            setError("문제 저장 결과를 확인할 수 없습니다.");
+            return;
+        }
+        setResult(data);
+    }, setError);
+    const loading = posting || job.busy;
 
     const [myProblems, setMyProblems] = useState([]);
     const [listLoading, setListLoading] = useState(true);
@@ -144,7 +154,7 @@ export default function PersonalizedProblem({
         return () => {
             active = false;
         };
-    }, []);
+    }, [savedProblem?.problemId]);
 
     // 생성 방식 변경
     const handleModeChange = (nextMode) => {
@@ -192,55 +202,7 @@ export default function PersonalizedProblem({
                         mode: "AUTO",
                     };
 
-            const data =
-                await generatePersonalizedProblem(options);
-
-            if (!data?.problem ||
-                !data?.savedProblem?.problemId) {
-
-                throw new Error(
-                    "문제 저장 결과가 올바르지 않습니다."
-                );
-            }
-
-            if (
-                data.savedProblem.validationStatus !==
-                "ACCEPTED"
-            ) {
-                throw new Error(
-                    "Docker 검증이 완료되지 않았습니다."
-                );
-            }
-
-            setResult(data);
-
-            // 생성 후 DB에 저장된 목록 재조회
-            try {
-                const updated =
-                    await getMyPersonalizedProblems();
-
-                if (!Array.isArray(updated)) {
-                    throw new Error(
-                        "문제 목록 응답 형식이 올바르지 않습니다."
-                    );
-                }
-
-                setMyProblems(updated);
-                setListError("");
-
-            } catch (listErr) {
-                setListError(
-                    "문제는 저장되었지만 목록을 " +
-                    "갱신하지 못했습니다: " +
-                    listErr.message
-                );
-            }
-
-        } catch (err) {
-            setError(
-                err.message ||
-                "문제 생성에 실패했습니다."
-            );
+            await job.start("GENERATE", key => generatePersonalizedProblem(options, key));
         } finally {
             setLoading(false);
         }
@@ -442,13 +404,10 @@ export default function PersonalizedProblem({
                     />
 
                     <strong>
-                        AI 문제 생성 및 검증 중
+                        {job.progress || "문제 생성 요청 중"}
                     </strong>
 
-                    <p>
-                        Gemini 문제 생성, Docker 정답 검증,
-                        MySQL 저장을 진행하고 있습니다.
-                    </p>
+                    {job.cancel && <button onClick={job.cancel}>작업 취소</button>}
                 </div>
             )}
 

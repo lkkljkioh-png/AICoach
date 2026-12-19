@@ -6,6 +6,9 @@ import com.aicoach.backend.service.AIProblemStorageService;
 import com.aicoach.backend.service.LearningService;
 import com.aicoach.backend.service.PersonalizedProblemService;
 import com.aicoach.backend.service.AIRateLimitService;
+import com.aicoach.backend.service.ProblemJobs;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
@@ -21,6 +24,9 @@ import java.util.Set;
 @RestController
 @RequestMapping("/api/learning/personalized-problems")
 public class PersonalizedProblemController {
+    @Autowired(required = false)
+    private ProblemJobs jobs;
+
 
         private static final Set<String> LEVELS = Set.of("EASY", "MEDIUM", "HARD");
 
@@ -114,14 +120,15 @@ public class PersonalizedProblemController {
 
         // AI 문제 생성 및 Docker 검증 후 자동 저장
         @PostMapping("/generate")
-        public PersonalizedProblemResponse generate(
+        public Object generate(
+                        @RequestHeader(value="Idempotency-Key", required=false) String key,
                         @RequestBody(required = false) GenerateOptions options,
                         HttpServletRequest request) {
 
                 Long userId = requireUser(request);
 
                 // AI 호출 전에 개인 문제 저장 한도 확인
-                personalizedService.checkProblemLimit(userId);
+                if (jobs == null) personalizedService.checkProblemLimit(userId);
 
                 String mode = options == null || options.mode() == null
                                 ? "AUTO"
@@ -204,6 +211,13 @@ public class PersonalizedProblemController {
                 }
 
                 // 기존 개인 문제 목록 조회
+                if (jobs != null) {
+                        var requestData = new AIProblemGenerationService.GenerateRequest(level, category);
+                        return ResponseEntity.accepted().body(jobs.enqueue(userId, false, key,
+                                        "GENERATE", options, new ProblemJobs.Payload(requestData, insight,
+                                                        personalizedService.previousTitles(userId), null)));
+                }
+
                 List<PersonalizedProblemService.PersonalProblemResponse> previousProblems = personalizedService
                                 .getMyProblems(userId);
 
@@ -339,12 +353,15 @@ public class PersonalizedProblemController {
 
         // 기존 개인 문제 저장 API
         @PostMapping("/save")
-        public AIProblemStorageService.SaveResponse save(
+        public Object save(
+                        @RequestHeader(value="Idempotency-Key", required=false) String key,
                         @RequestBody AIProblemGenerationService.GeneratedProblem problem,
                         HttpServletRequest request) {
 
                 Long userId = requireUser(request);
 
+                if (jobs != null) return ResponseEntity.accepted().body(jobs.enqueue(userId, false, key,
+                                "SAVE", problem, new ProblemJobs.Payload(null, null, List.of(), problem)));
                 return personalizedService.save(
                                 userId,
                                 problem);

@@ -1,3 +1,4 @@
+import { useProblemJob } from "../hooks/useProblemJob.js";
 import { loginPath } from "../api/loginPath.js";
 
 import { useEffect, useState } from "react";
@@ -86,54 +87,34 @@ function AdminProblems() {
         };
     }, []);
 
-    const handleGenerate = async () => {
-        if (generating || saving || publishing) return;
+    const job = useProblemJob(true, (kind, data) => {
+        if (kind === "PREVIEW") {
+            setProblem(data);
+            setMessage("AI 문제 생성 완료! 내용을 확인한 후 저장하세요.");
+        } else {
+            setSaved(data);
+            setMessage(`검증 및 저장 완료 · ${data.passed}/${data.total}개 통과 · 문제 ID ${data.problemId}`);
+        }
+    }, setError);
 
+    const handleGenerate = async () => {
+        if (generating || saving || publishing || job.busy) return;
         setGenerating(true);
         setProblem(null);
         setSaved(null);
         setError("");
         setMessage("");
-
-        try {
-            const result = await generateAIProblem(
-                level,
-                category.trim()
-            );
-
-            setProblem(result);
-            setMessage(
-                "AI 문제 생성 완료! 내용을 확인한 후 저장하세요."
-            );
-        } catch (err) {
-            setError(err.message);
-        } finally {
-            setGenerating(false);
-        }
+        await job.start("PREVIEW", key => generateAIProblem(level, category.trim(), key));
+        setGenerating(false);
     };
 
     const handleSave = async () => {
-        if (!problem || saving || publishing) return;
-
+        if (!problem || saving || publishing || job.busy) return;
         setSaving(true);
         setError("");
         setMessage("");
-
-        try {
-            const result = await saveAIProblem(problem);
-
-            setSaved(result);
-
-            setMessage(
-                `Docker 검증 성공! ` +
-                `${result.passed}/${result.total}개 통과. ` +
-                `문제 ID: ${result.problemId}`
-            );
-        } catch (err) {
-            setError(err.message);
-        } finally {
-            setSaving(false);
-        }
+        await job.start("SAVE", key => saveAIProblem(problem, key));
+        setSaving(false);
     };
 
     const handlePublish = async () => {
@@ -273,7 +254,7 @@ function AdminProblems() {
                         className="admin-primary"
                         onClick={handleGenerate}
                         disabled={
-                            generating ||
+                            job.busy || generating ||
                             saving ||
                             publishing ||
                             category.trim().length < 2
@@ -293,6 +274,12 @@ function AdminProblems() {
                     </button>
                 </section>
 
+                {job.busy && (
+                    <div className="admin-alert" role="status">
+                        <span>{job.progress || "작업 상태 확인 중"}</span>
+                        {job.cancel && <button onClick={job.cancel}>작업 취소</button>}
+                    </div>
+                )}
                 {error && (
                     <div className="admin-alert admin-error">
                         <AlertCircle size={18} />
@@ -307,8 +294,9 @@ function AdminProblems() {
                     </div>
                 )}
 
-                {problem && (
+                {(problem || saved) && (
                     <section className="admin-panel">
+                        {problem && <>
                         <div className="admin-preview-heading">
                             <h2>생성된 문제 미리보기</h2>
                             <span className="admin-level">
@@ -389,11 +377,12 @@ function AdminProblems() {
                             ))}
                         </details>
 
+                        </>}
                         {!saved && (
                             <button
                                 className="admin-primary"
                                 onClick={handleSave}
-                                disabled={saving || generating}
+                                disabled={job.busy || saving || generating}
                             >
                                 {saving ? (
                                     <LoaderCircle

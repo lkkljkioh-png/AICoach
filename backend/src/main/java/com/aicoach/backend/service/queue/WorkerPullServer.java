@@ -1,6 +1,7 @@
 package com.aicoach.backend.service.queue;
 
 import com.aicoach.backend.service.JudgeService;
+import com.aicoach.backend.service.ProblemJobs;
 import com.aicoach.backend.service.JudgeCapacityService;
 import com.aicoach.judge.LocalProtocol;
 import org.slf4j.Logger;
@@ -22,6 +23,8 @@ import java.util.concurrent.atomic.AtomicLong;
 public class WorkerPullServer implements SmartLifecycle {
     private static final Logger log = LoggerFactory.getLogger(WorkerPullServer.class);
     private final JudgeQueue queue;
+    private final ProblemJobs problems;
+    private final AtomicLong turns = new AtomicLong();
     private final JudgeService judge;
     private final JudgeCapacityService capacity;
     private final QueueSettings settings;
@@ -32,7 +35,8 @@ public class WorkerPullServer implements SmartLifecycle {
     private volatile ServerSocket listener;
     private ScheduledExecutorService maintenance;
 
-    public WorkerPullServer(JudgeQueue queue, JudgeService judge, QueueSettings settings, JudgeCapacityService capacity) {
+    public WorkerPullServer(ProblemJobs problems, JudgeQueue queue, JudgeService judge, QueueSettings settings, JudgeCapacityService capacity) {
+        this.problems = problems;
         this.queue = queue;
         this.judge = judge;
         this.capacity = capacity;
@@ -57,7 +61,10 @@ public class WorkerPullServer implements SmartLifecycle {
         maintenance.scheduleWithFixedDelay(() -> {
             try {
                 queue.recover();
-                if (ticks.incrementAndGet() % 60 == 0) queue.purge();
+                boolean purge = ticks.incrementAndGet() % 60 == 0;
+                if (purge) queue.purge();
+                if (purge) problems.purge();
+                problems.recover();
             } catch (RuntimeException e) {
                 log.warn("Judge recovery delayed ({})", e.getClass().getSimpleName());
             }
@@ -100,32 +107,54 @@ public class WorkerPullServer implements SmartLifecycle {
     private static final class LostLease extends RuntimeException {}
 
     private void serve(Socket socket) throws IOException {
-        var job = queue.claim();
-        if (job != null) {
-            try (var permit = capacity.acquire()) {
-                var result = judge.grade(job.snapshot(), (language, code, input) -> {
-                    if (!queue.renew(job)) throw new LostLease();
-                    try {
-                        var response = protocol.nextCase(socket,
-                                new LocalProtocol.Request(language, code, input == null ? "" : input));
-                        if ("BUSY".equals(response.status())) throw new Busy();
-                        if ("UNAVAILABLE".equals(response.status())) throw new IOException();
-                        return response;
-                    } catch (IOException ex) {
-                        throw new UncheckedIOException(ex);
-                    }
-                });
-                queue.finish(job, result);
-            } catch (LostLease ignored) {
-                // Cancelled, expired or reassigned. Never save a stale result.
-            } catch (RuntimeException ex) {
-                boolean busy = ex instanceof Busy || ex instanceof org.springframework.web.server.ResponseStatusException e
-                        && e.getStatusCode().value() == 503;
-                queue.retry(job, busy);
-                if (!busy) log.warn("Judge attempt failed ({})", ex.getClass().getSimpleName());
+        // Under contention give validation one turn after three ordinary jobs.
+        // A single test per pull lets even a single-slot worker yield between cases.
+        try (var permit = capacity.acquire()) {
+            boolean priority = turns.get() >= 3;
+            var check = priority ? problems.claim(false) : null;
+            var job = check == null ? queue.claim() : null;
+            if (job == null && !priority) check = problems.claim(false);
+            if (check != null) {
+                turns.set(0);
+                try {
+                    problems.finish(check, judge.grade(check.snapshot(), execution(socket)));
+                } catch (RuntimeException ex) {
+                    problems.retry(check);
+                }
+            } else if (job != null) {
+                turns.updateAndGet(value -> Math.min(3, value + 1));
+                try {
+                    var run = execution(socket);
+                    var result = judge.grade(job.snapshot(), (language, code, input) -> {
+                        if (!queue.renew(job)) throw new LostLease();
+                        return run.run(language, code, input);
+                    });
+                    queue.finish(job, result);
+                } catch (LostLease ignored) {
+                    // Cancelled, expired or reassigned.
+                } catch (RuntimeException ex) {
+                    boolean busy = ex instanceof Busy || ex instanceof org.springframework.web.server.ResponseStatusException e
+                            && e.getStatusCode().value() == 503;
+                    queue.retry(job, busy);
+                    if (!busy) log.warn("Judge attempt failed ({})", ex.getClass().getSimpleName());
+                }
             }
         }
         socket.getOutputStream().write(0);
+    }
+
+    private JudgeService.Execution execution(Socket socket) {
+        return (language, code, input) -> {
+            try {
+                var response = protocol.nextCase(socket,
+                        new LocalProtocol.Request(language, code, input == null ? "" : input));
+                if ("BUSY".equals(response.status())) throw new Busy();
+                if ("UNAVAILABLE".equals(response.status())) throw new IOException();
+                return response;
+            } catch (IOException ex) {
+                throw new UncheckedIOException(ex);
+            }
+        };
     }
 
     @Override public void stop() {

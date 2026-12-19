@@ -51,7 +51,7 @@ function Invoke-QueueApi($session, $path, $body=$null, $key=$null, $status=200) 
     if ($null -ne $body) {
         $options.Method='POST'
         $options.ContentType='application/json'
-        $options.Body=ConvertTo-Json $body -Compress
+        $options.Body=ConvertTo-Json $body -Depth 8 -Compress
     }
     if ($key) {
         $options.Headers['Idempotency-Key']=$key
@@ -73,6 +73,17 @@ function Wait-QueueState($job,$target) {
 }
 function Stop-QueueProcess($p) {
     if ($p -and !$p.HasExited) { $p.Kill(); $p.WaitForExit() }
+}
+function Wait-ProblemState($state, $minimum) {
+    for ($i=0; $i -lt 600; $i++) {
+        $value = Invoke-QueueApi $a '/learning/personalized-problems/jobs/restart'
+        if ($value.jobStatus -eq $state -and $value.passed -ge $minimum) { return $value }
+        if ($value.jobStatus -in @('CANCELLED','FAILED','TIMEOUT','COMPLETED')) {
+            throw "Unexpected problem state $($value.jobStatus)"
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    throw "Problem state timeout $state"
 }
 try {
     $addr = docker port $container 3306/tcp
@@ -127,6 +138,25 @@ try {
         docker exec -i $container sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql -N -uroot aicoach'
     if ($attempts -ne '2') { throw 'Both interrupted jobs must have been reassigned' }
     Write-Output 'PASS worker and API forced restart, both reassigned, two submissions, XP once'
+    $fixture = (Resolve-Path "$PSScriptRoot/../frontend/qa-tests/problemFixture.mjs").Path
+    $problem = node --input-type=module -e 'import {pathToFileURL} from "node:url"; const m=await import(pathToFileURL(process.argv[1])); console.log(JSON.stringify(m.createProblem()))' $fixture | ConvertFrom-Json
+    $problem.referenceSolution = "import time;time.sleep(1);" + $problem.referenceSolution
+    $problem.referenceSolutions.Python = $problem.referenceSolution
+    $ticket = Invoke-QueueApi $a '/learning/personalized-problems/save' $problem 'restart' 202
+    $before = Wait-ProblemState VALIDATING 0
+    Stop-QueueProcess $worker
+    Start-Sleep 2
+    $worker = Get-Process -Id (& "$PSScriptRoot/start-local-worker.ps1")
+    $progress = Wait-ProblemState VALIDATING ($before.passed + 1)
+    Stop-QueueProcess $app
+    Start-QueueApi
+    $a = [Microsoft.PowerShell.Commands.WebRequestSession]::new()
+    Invoke-QueueApi $a '/auth/login' $student | Out-Null
+    $after = Wait-ProblemState COMPLETED 25
+    if ($after.jobId -ne $ticket.jobId -or $after.result.passed -ne 25) { throw 'Lost validation progress' }
+    if ((Invoke-QueueApi $a '/learning/personalized-problems/me').Count -ne 1) { throw 'Problem save count' }
+    if ((Invoke-QueueApi $a '/rankings').progress.total -ne 10) { throw 'Validation changed XP' }
+    Write-Output 'PASS problem worker/API forced restart, 25 checks, one personal save, XP unchanged'
 } finally {
     Stop-QueueProcess $worker
     Stop-QueueProcess $app

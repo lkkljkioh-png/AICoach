@@ -10,54 +10,15 @@ import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.util.TestPropertyValues;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.server.ResponseStatusException;
 import tools.jackson.databind.ObjectMapper;
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.*;
 import static org.junit.jupiter.api.Assertions.*;
 
 @EnabledIfEnvironmentVariable(named = "AICOACH_MYSQL_TESTS", matches = "1")
-class JudgeQueueMySqlTest {
-    private static final String DB_SECRET = UUID.randomUUID().toString();
-    private static String container, url;
-    private static String docker(String... args) throws Exception {
-        var command = new java.util.ArrayList<>(java.util.List.of("docker"));
-        command.addAll(java.util.List.of(args));
-        var builder = new ProcessBuilder(command).redirectError(ProcessBuilder.Redirect.DISCARD);
-        builder.environment().put("MYSQL_ROOT_PASSWORD", DB_SECRET);
-        var process = builder.start();
-        if (!process.waitFor(60, TimeUnit.SECONDS) || process.exitValue() != 0)
-            throw new IllegalStateException("Isolated Docker test command failed");
-        return new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8).trim();
-    }
-
-    @BeforeAll static void start() throws Exception {
-        container = docker("run","--rm","--pull=never","-d","-e","MYSQL_ROOT_PASSWORD",
-                "--tmpfs","/var/lib/mysql:rw,size=1g","--memory=1536m","-p","127.0.0.1::3306","mysql:8.0");
-        assertTrue(container.matches("[0-9a-f]{64}"));
-        String host = docker("port", container, "3306/tcp");
-        assertTrue(host.matches("127[.]0[.]0[.]1:[0-9]+"));
-        url = "jdbc:mysql://" + host + "/";
-        for (int i = 0; i < 60; i++) {
-            try (var ignored = dataSource("mysql").getConnection()) { return; }
-            catch (java.sql.SQLException ex) { Thread.sleep(500); }
-        }
-        fail("Temporary MySQL was not ready");
-    }
-
-    @AfterAll static void stop() throws Exception {
-        if (container != null && container.matches("[0-9a-f]{64}")) docker("stop", container);
-    }
-
-    private static DriverManagerDataSource dataSource(String schema) {
-        return new DriverManagerDataSource(url + schema + "?allowPublicKeyRetrieval=true&connectTimeout=2000",
-                "root", DB_SECRET);
-    }
-
-
+class JudgeQueueMySqlTest extends IsolatedMySql {
     @Test void upgradeClaimRecoveryAndExactlyOneSubmission() throws Exception {
         new JdbcTemplate(dataSource("mysql")).execute("CREATE DATABASE queue_test");
         var source = dataSource("queue_test");
@@ -81,7 +42,7 @@ class JudgeQueueMySqlTest {
         var before = tables.stream().map(t -> db.queryForList("SELECT * FROM " + t)).toList();
         var migration = Flyway.configure().dataSource(source)
                 .locations("classpath:db/migration","classpath:db/judge-queue").load();
-        assertEquals(1, migration.migrate().migrationsExecuted);
+        assertEquals(2, migration.migrate().migrationsExecuted);
         assertEquals(0, migration.migrate().migrationsExecuted);
         assertEquals(before, tables.stream().map(t -> db.queryForList("SELECT * FROM " + t)).toList());
 

@@ -3,12 +3,18 @@ package com.aicoach.backend.controller;
 import com.aicoach.backend.service.AIProblemGenerationService;
 import com.aicoach.backend.service.AIProblemStorageService;
 import com.aicoach.backend.service.AIRateLimitService;
+import com.aicoach.backend.service.ProblemJobs;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
 
 import org.springframework.web.bind.annotation.*;
 
 @RestController
 @RequestMapping("/api/admin/problems")
 public class AIProblemGenerationController {
+    @Autowired(required = false)
+    private ProblemJobs jobs;
+
 
     private final AIProblemGenerationService generationService;
     private final AIProblemStorageService storageService;
@@ -30,10 +36,13 @@ public class AIProblemGenerationController {
     // POST /api/admin/problems/generate
 
     @PostMapping("/generate")
-    public AIProblemGenerationService.GeneratedProblem generate(
+    public Object generate(
+            @RequestHeader(value="Idempotency-Key", required=false) String key,
             @RequestBody AIProblemGenerationService.GenerateRequest request,
             @SessionAttribute("USER_ID") Long userId) {
 
+        if (jobs != null) return ResponseEntity.accepted().body(jobs.enqueue(userId, true, key,
+                "PREVIEW", request, new ProblemJobs.Payload(request, null, java.util.List.of(), null)));
         rateLimitService.checkAndConsume(
                 userId,
                 AIRateLimitService.Feature.ADMIN_PROBLEM);
@@ -45,10 +54,13 @@ public class AIProblemGenerationController {
     // POST /api/admin/problems/save
 
     @PostMapping("/save")
-    public AIProblemStorageService.SaveResponse save(
+    public Object save(
+            @RequestHeader(value="Idempotency-Key", required=false) String key,
+            @SessionAttribute("USER_ID") Long userId,
             @RequestBody AIProblemGenerationService.GeneratedProblem problem) {
 
-        // Docker 검증 후 MySQL 저장
+        if (jobs != null) return ResponseEntity.accepted().body(jobs.enqueue(userId, true, key,
+                "SAVE", problem, new ProblemJobs.Payload(null, null, java.util.List.of(), problem)));
         return storageService.saveVerifiedProblem(problem);
     }
 

@@ -73,26 +73,35 @@ public class PersonalizedProblemService {
     @Transactional(readOnly = true)
     public void checkProblemLimit(Long userId) {
 
+        if (limitReached(userId)) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "개인 AI 문제는 최대 30개까지 보관할 수 있습니다. 기존 문제를 보관함으로 이동해 주세요.");
+        }
+    }
+
+    boolean limitReached(Long userId) {
         // 관리자 계정은 저장 한도 제한 제외
         if (isAdmin(userId)) {
-            return;
+            return false;
         }
 
         long count = ownerRepository
                 .countByUserIdAndArchivedFalse(userId);
 
-        if (count >= MAX_PERSONAL_PROBLEMS) {
-
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "개인 AI 문제는 최대 30개까지 보관할 수 있습니다. "
-                            + "기존 문제를 보관함으로 이동해 주세요.");
-        }
+        return count >= MAX_PERSONAL_PROBLEMS;
     }
 
     // ==========================================
     // Docker 검증 및 개인 문제 저장
     // ==========================================
+
+    public List<String> previousTitles(Long userId) {
+        return db.queryForList("""
+                SELECT p.title FROM problems p JOIN personal_problem_owners o ON p.id=o.problem_id
+                WHERE o.user_id=? ORDER BY p.id DESC
+                """, String.class, userId);
+    }
 
     public AIProblemStorageService.SaveResponse save(
             Long userId,
@@ -105,10 +114,14 @@ public class PersonalizedProblemService {
         return transactions.execute(status -> {
             lockQuota(userId);
             checkProblemLimit(userId);
-            var saved = storageService.persist(verified);
-            ownerRepository.save(new PersonalProblemOwner(saved.problemId(), userId));
-            return saved;
+            return persistOwned(userId, verified);
         });
+    }
+
+    AIProblemStorageService.SaveResponse persistOwned(Long userId, AIProblemStorageService.VerifiedProblem verified) {
+        var saved = storageService.persist(verified);
+        ownerRepository.save(new PersonalProblemOwner(saved.problemId(), userId));
+        return saved;
     }
 
     // Lock before any snapshot read so a waiting transaction sees the latest count.

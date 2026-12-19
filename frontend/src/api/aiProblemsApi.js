@@ -24,16 +24,17 @@ async function request(path, options = {}) {
             // 응답이 JSON이 아닐 수 있음
         }
 
-        throw new Error(message);
+        throw Object.assign(new Error(message), { status: response.status });
     }
 
     return response.json();
 }
 
 // Gemini AI 문제 생성
-export function generateAIProblem(level, category) {
+export function generateAIProblem(level, category, key) {
     return request("/generate", {
         method: "POST",
+        headers: key ? { "Idempotency-Key": key } : {},
         body: JSON.stringify({
             level,
             category,
@@ -42,9 +43,10 @@ export function generateAIProblem(level, category) {
 }
 
 // Docker 검증 후 MySQL 저장
-export function saveAIProblem(problem) {
+export function saveAIProblem(problem, key) {
     return request("/save", {
         method: "POST",
+        headers: key ? { "Idempotency-Key": key } : {},
         body: JSON.stringify(problem),
     });
 }

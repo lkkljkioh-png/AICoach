@@ -1,3 +1,22 @@
+# 2026-12-19 배포 전 안정화 STEP 1 QA
+
+기준 커밋 94fc610. [설계와 적용 조건](PROBLEM_JOBS.md). 아래 결과는 이번 실행에 한정한다.
+
+| 대상 | 이번 실행 결과 |
+|---|---|
+| 전체 JUnit | backend에서 AICOACH_MYSQL_TESTS=1, 관리자 초기화 비활성 상태로 gradlew.bat --offline test --rerun-tasks 실행. 백엔드 214건과 Worker 6건, 총 220건 통과. 실패·오류·건너뜀 0 |
+| MySQL 8 | 위 합계에 포함된 14건 통과. 관리자 7, 일반 대기열 1, 문제 작업 6. V3 데이터 보존 후 V4와 V5 적용 및 재적용 0건 확인. 신규 DB V1~V5 적용 및 Hibernate 검증 통과 |
+| 생성·저장 | MockRestServiceServer로 관리자 미리보기와 개인 생성을 동시에 실행했다. 외부 호출 시 트랜잭션 비활성을 확인했다. 관리자 저장·공개, 개인 자동 저장과 공개 차단, 25번째 통과 이후 컨텍스트 재시작, 소유권 저장 오류 주입 후 전체 롤백과 재저장 확인. 이 테스트의 판정은 모의 결과다 |
+| 오류·경합 | Gemini 모의 429·소켓 타임아웃, 일부 언어 실패, 이전 Lease 무효화, 동일 키 동시 접수와 다른 본문 거부, 동시 완료, 취소·완료 경합, 재시도 소진, 기한 만료, 사용자·전체 포화, 저장 시 30개 한도 재검사 통과 |
+| 실제 프로세스 | pwsh -NoProfile -File backend/qa-judge-queue.ps1 통과. 일회용 MySQL, 단일 슬롯 Worker, 별도 포트 API 사용. 일반 제출 처리 중 Worker와 API를 각각 강제 종료한 후 재배정, 제출 2건과 XP 10점 확인. 개인 검증 중에도 Worker와 API를 각각 중단하고 재시작했다. 재로그인 후 동일 작업 25/25, 개인 문제 1개, XP 변화 없음 |
+| Playwright | pwsh -NoProfile -File backend/qa-judge-ui.ps1 -ProblemJobs 실행. Chromium 2/2 통과, 실패·건너뜀·불안정 0. 실제 Docker 5개 언어 각 5건, 개인 저장, 검증 중 일반 실행 선완료, 키 재조회, 타인 조회·취소 거부, 관리자 접근 차단 확인. 화면 테스트는 생성 요청을 고정 입력의 실제 /save로 연결해 진행 표시·새로고침·취소·미저장을 확인했다 |
+| 프론트엔드 | npm run lint 및 npm run build 통과 |
+| 기존 개발 DB | aicoach-mysql의 aicoach 스키마에서 테스트 전후 읽기 전용 CHECKSUM TABLE 실행. 기존 테이블 13개 모두 일치. users, problems, personal_problem_owners, problem_test_cases, submissions, experience, flyway_schema_history 포함. 랭킹의 원천 데이터 보존 확인. 개발 DB에 마이그레이션이나 테스트 쓰기 없음 |
+
+초기 실패는 테스트 import 오류, 모의 모델명 누락, React 상태 선언 순서 오류였다. 수정 후 다시 실행했다. 프로세스 QA는 포트 중복과 한 차례 API 재기동 실패가 있어 브라우저용 Worker 포트를 분리하고 빌드가 끝난 JAR로 재실행했다. 최초 재기동 실패의 직접 원인은 확정하지 못했다.
+
+실제 Gemini 호출은 테스트 환경에 키가 없어 미실행했다. 실제 AI 결과와 Docker를 한 번에 연결한 종단 간 검증, 관리자 브라우저 전체 흐름, MySQL 네트워크 단절, 종합 부하 테스트와 고아 컨테이너 회수는 이번 검증에 포함되지 않았다. DB 쓰기 오류 주입과 프로세스 중단은 각각 위에 기록한 범위로 검증했다.
+
 # 2026-12-18 독립 채점 Worker 2단계 QA
 
 [MySQL 작업 대기열 구현 및 재현 절차](JUDGE_QUEUE.md). 기준 커밋 50ce10d. 기존 개발 DB에는 연결하지 않았다.

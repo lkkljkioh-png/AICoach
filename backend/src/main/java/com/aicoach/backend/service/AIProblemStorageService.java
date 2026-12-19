@@ -4,6 +4,7 @@ package com.aicoach.backend.service;
 import com.aicoach.backend.entity.ProblemEntity;
 import com.aicoach.backend.entity.ProblemTestCaseEntity;
 import com.aicoach.backend.repository.ProblemRepository;
+import com.aicoach.backend.repository.PersonalProblemOwnerRepository;
 import com.aicoach.backend.repository.ProblemTestCaseRepository;
 
 import org.springframework.http.HttpStatus;
@@ -32,17 +33,20 @@ public class AIProblemStorageService {
 
     private final ProblemTestCaseRepository testCaseRepository;
 
+    private final PersonalProblemOwnerRepository owners;
     private final JudgeService judgeService;
     private final TransactionTemplate transactions;
 
     public AIProblemStorageService(
             ProblemRepository problemRepository,
             ProblemTestCaseRepository testCaseRepository,
+            PersonalProblemOwnerRepository owners,
             JudgeService judgeService,
             TransactionTemplate transactions) {
 
         this.problemRepository = problemRepository;
         this.testCaseRepository = testCaseRepository;
+        this.owners = owners;
         this.judgeService = judgeService;
         this.transactions = transactions;
     }
@@ -179,24 +183,6 @@ public class AIProblemStorageService {
             testCaseRepository.save(entity);
         }
 
-        // DB 저장 완료 로그
-        System.out.println(
-                "[AI PROBLEM STORAGE] 문제 저장 성공");
-
-        System.out.println(
-                "[AI PROBLEM STORAGE] 문제 ID: "
-                        + saved.getId());
-
-        System.out.println(
-                "[AI PROBLEM STORAGE] 지원 언어: "
-                        + LANGUAGES);
-
-        System.out.println(
-                "[AI PROBLEM STORAGE] 검증 결과: "
-                        + totalPassed
-                        + "/"
-                        + totalTests);
-
         return new SaveResponse(
                 saved.getId(),
                 saved.getTitle(),
@@ -207,7 +193,7 @@ public class AIProblemStorageService {
     }
 
     // AI 생성 문제 데이터 유효성 검사
-    private void validateGeneratedData(
+    void validateGeneratedData(
             AIProblemGenerationService.GeneratedProblem p) {
 
         if (p == null) {
@@ -407,6 +393,8 @@ public class AIProblemStorageService {
             throw badRequest(
                     "올바른 문제 ID가 필요합니다.");
         }
+
+        if (owners.existsById(problemId)) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
 
         ProblemEntity problem = problemRepository
                 .findById(problemId)

@@ -1,6 +1,6 @@
 # Requires PowerShell 7.4+. Save in backend/ and run with pwsh -NoProfile -File.
 # Only disposable loopback MySQL containers are used. No development DB or cloud keys.
-param([switch]$IncludeXp)
+param([switch]$IncludeXp, [switch]$ProblemJobs)
 $ErrorActionPreference = 'Stop'
 $backend = $PSScriptRoot
 $frontend = (Resolve-Path "$backend/../frontend").Path
@@ -8,7 +8,9 @@ $jar = (Resolve-Path "$backend/build/libs/backend-0.0.1-SNAPSHOT.jar").Path
 $workerJar = (Resolve-Path "$backend/judge-worker/build/libs/judge-worker.jar").Path
 $java = (Get-Command java -CommandType Application | Select-Object -First 1).Source
 $node = (Get-Command node -CommandType Application | Select-Object -First 1).Source
-$ports = @(8080,5173,19135,19136)
+$workerPort = if ($ProblemJobs) { 19145 } else { 19135 }
+$queuePort = $workerPort + 1
+$ports = @(8080,5173,$workerPort,$queuePort)
 if (Get-NetTCPConnection -State Listen -LocalPort $ports -ErrorAction SilentlyContinue) {
     throw 'QA ports occupied. Do not stop unidentified processes.'
 }
@@ -51,9 +53,9 @@ function Run-Phase([string]$name, [bool]$queue, [int]$slots, [string[]]$spec, [i
     $key = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
     $flag = $queue.ToString().ToLowerInvariant()
     $workerEnv = @{
-        AICOACH_WORKER_KEY=$key; AICOACH_WORKER_PORT='19135';
+        AICOACH_WORKER_KEY=$key; AICOACH_WORKER_PORT="$workerPort";
         AICOACH_WORKER_CAPACITY="$slots"; AICOACH_QUEUE_ENABLED=$flag;
-        AICOACH_QUEUE_PORT='19136'
+        AICOACH_QUEUE_PORT="$queuePort"
     }
     try {
         $env:MYSQL_ROOT_PASSWORD = $password
@@ -105,11 +107,11 @@ function Run-Phase([string]$name, [bool]$queue, [int]$slots, [string[]]$spec, [i
         $worker = Start-CleanProcess $java @('-jar',$workerJar) (Split-Path $workerJar) $workerEnv
         for ($i=0; $i -lt 30; $i++) {
             if ($worker.HasExited) { throw 'Worker stopped' }
-            if (Get-NetTCPConnection -State Listen -LocalPort 19135 -ErrorAction SilentlyContinue |
+            if (Get-NetTCPConnection -State Listen -LocalPort $workerPort -ErrorAction SilentlyContinue |
                 Where-Object OwningProcess -eq $worker.Id) { break }
             Start-Sleep -Seconds 1
         }
-        if (!(Get-NetTCPConnection -State Listen -LocalPort 19135 -ErrorAction SilentlyContinue |
+        if (!(Get-NetTCPConnection -State Listen -LocalPort $workerPort -ErrorAction SilentlyContinue |
                 Where-Object OwningProcess -eq $worker.Id)) { throw 'Worker readiness timeout' }
         $vite = Start-CleanProcess $node @('node_modules/vite/bin/vite.js','--host','localhost','--port','5173','--strictPort') $frontend @{}
         Wait-Http $vite 'http://localhost:5173/'
@@ -138,6 +140,10 @@ function Run-Phase([string]$name, [bool]$queue, [int]$slots, [string[]]$spec, [i
 }
 # Fresh API and database per group preserve production signup rate limits.
 # Line selectors match the supplied judge-ui.spec.mjs listing; verify counts below.
+if ($ProblemJobs) {
+    Run-Phase 'problem-jobs' $true 1 @('problem-jobs.spec.mjs') 1 2
+    return
+}
 if ($IncludeXp) { Run-Phase 'xp-sync' $false 3 @('experience.spec.mjs') 3 3 }
 Run-Phase 'judge-ui-recovery' $true 1 @('judge-ui.spec.mjs:26','judge-ui.spec.mjs:51','judge-ui.spec.mjs:73','judge-ui.spec.mjs:98') 1 4
 Run-Phase 'judge-ui-errors' $true 1 @('judge-ui.spec.mjs:118','judge-ui.spec.mjs:138') 1 2

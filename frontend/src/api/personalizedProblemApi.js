@@ -22,7 +22,7 @@ async function readResponse(response, fallbackMessage) {
 
 // 자동 추천 또는 직접 설정 문제 생성
 export async function generatePersonalizedProblem(
-    options = { mode: "AUTO" }
+    options = { mode: "AUTO" }, key
 ) {
     const response = await fetch(
         `${API_BASE}/learning/personalized-problems/generate`,
@@ -31,6 +31,7 @@ export async function generatePersonalizedProblem(
             credentials: "include",
             headers: {
                 "Content-Type": "application/json",
+                ...(key && { "Idempotency-Key": key }),
             },
             body: JSON.stringify(options),
         }
@@ -40,7 +41,7 @@ export async function generatePersonalizedProblem(
 }
 
 // Docker 검증 및 개인 문제 저장
-export async function savePersonalizedProblem(problem) {
+export async function savePersonalizedProblem(problem, key) {
     const response = await fetch(
         `${API_BASE}/learning/personalized-problems/save`,
         {
@@ -48,6 +49,7 @@ export async function savePersonalizedProblem(problem) {
             credentials: "include",
             headers: {
                 "Content-Type": "application/json",
+                ...(key && { "Idempotency-Key": key }),
             },
             body: JSON.stringify(problem),
         }
