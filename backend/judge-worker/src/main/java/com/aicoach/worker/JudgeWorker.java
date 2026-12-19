@@ -26,11 +26,18 @@ public final class JudgeWorker {
         var protocol = new LocalProtocol(env.get("AICOACH_WORKER_KEY"));
         int port = Integer.parseInt(env.getOrDefault("AICOACH_WORKER_PORT", "19125"));
         int capacity = Integer.parseInt(env.getOrDefault("AICOACH_WORKER_CAPACITY", "3"));
-        var worker = new JudgeWorker(protocol, new DockerRunner(), capacity);
-        try (var listener = new ServerSocket()) {
+        var settings = ContainerReaper.Settings.from(env);
+        var seal = new LocalProtocol(env.getOrDefault("AICOACH_CLEANUP_KEY", env.get("AICOACH_WORKER_KEY")));
+        int apiPort = Integer.parseInt(env.getOrDefault("AICOACH_QUEUE_PORT", "19126"));
+        boolean queued = "true".equalsIgnoreCase(env.get("AICOACH_QUEUE_ENABLED"));
+        try (var listener = new ServerSocket();
+             var reaper = new ContainerReaper(settings, seal,
+                     job -> queued ? protocol.probe(apiPort, job) : LocalProtocol.State.UNKNOWN,
+                     argsList -> DockerCli.run(argsList,settings.cliTimeout()), System::nanoTime)) {
+            var worker = new JudgeWorker(protocol, new DockerRunner(reaper), capacity);
             listener.bind(LocalProtocol.address(port), 16);
-            if ("true".equalsIgnoreCase(env.get("AICOACH_QUEUE_ENABLED"))) {
-                int apiPort = Integer.parseInt(env.getOrDefault("AICOACH_QUEUE_PORT", "19126"));
+            reaper.start();
+            if (queued) {
                 for (int i = 0; i < capacity; i++) {
                     Thread.startVirtualThread(() -> worker.poll(apiPort));
                 }

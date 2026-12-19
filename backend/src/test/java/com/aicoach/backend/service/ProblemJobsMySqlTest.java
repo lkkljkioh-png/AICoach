@@ -1,6 +1,9 @@
 package com.aicoach.backend.service;
 
 import com.aicoach.backend.BackendApplication;
+import com.aicoach.backend.service.queue.ExecutionLookup;
+import com.aicoach.backend.service.queue.JudgeQueue;
+import com.aicoach.judge.LocalProtocol;
 import com.aicoach.backend.service.AIProblemGenerationService.*;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.*;
@@ -239,5 +242,30 @@ class ProblemJobsMySqlTest extends IsolatedMySql {
         jobs.recover();
         assertEquals("TIMEOUT",jobs.get(2,false,"expire").jobStatus());
         assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM problem_jobs WHERE payload IS NOT NULL",Integer.class));
+    }
+
+    @Test void cancellationRevokesValidationProbeAndFencesDelayedGeneration() {
+        String body = json.writeValueAsString(Map.of("steps",List.of(Map.of("type","model_output","content",
+                List.of(Map.of("type","text","text",json.writeValueAsString(problem)))))));
+        server.expect(anything()).andRespond(request -> {
+            assertEquals("GENERATING",jobs.get(2,false,"late").jobStatus());
+            jobs.cancel(2,false,"late");
+            return withSuccess(body,MediaType.APPLICATION_JSON).createResponse(request);
+        });
+        jobs.enqueue(2,false,"late","GENERATE",request,input);
+        jobs.generateNext();
+        server.verify();
+        assertEquals("CANCELLED",jobs.get(2,false,"late").jobStatus());
+        assertNull(jobs.claim(false));
+        jobs.enqueue(2,false,"validation","SAVE",problem,save);
+        var lease = jobs.claim(false);
+        var lookup = new ExecutionLookup(db);
+        var execution = new LocalProtocol.Job("VALIDATE",lease.id(),JudgeQueue.hash(lease.token()));
+        assertEquals(LocalProtocol.State.ACTIVE,lookup.state(execution));
+        jobs.cancel(2,false,"validation");
+        assertEquals(LocalProtocol.State.STALE,lookup.state(execution));
+        jobs.finish(lease,pass);
+        assertEquals("CANCELLED",jobs.get(2,false,"validation").jobStatus());
+        assertEquals(0,db.queryForObject("SELECT COUNT(*) FROM problems",Integer.class));
     }
 }

@@ -16,20 +16,24 @@ final class DockerRunner implements LocalProtocol.Runner {
 
     @Override
     public Result execute(Request request) {
-        return executeCodeInternal(request.language(), request.code(), request.input());
+        boolean compiled = Set.of("Java","C","C++").contains(request.language());
+        var execution = reaper.begin(request.job(), compiled ? COMPILE_TIMEOUT : DEFAULT_TIMEOUT);
+        try {
+            return executeCodeInternal(request, execution, compiled);
+        } finally {
+            reaper.end(execution);
+        }
     }
 
-    private static ProcessBuilder docker(List<String> command) {
-        var builder = new ProcessBuilder(command).redirectErrorStream(true);
-        builder.environment().remove("AICOACH_WORKER_KEY");
-        return builder;
-    }
+    private final ContainerReaper reaper;
+
+    DockerRunner(ContainerReaper reaper) { this.reaper = reaper; }
 
     private static Result unavailable() {
         return new Result("UNAVAILABLE", "");
     }
 
-    List<String> buildDockerCommand(
+    static List<String> buildDockerCommand(
             String language,
             String code,
             String containerName) {
@@ -149,28 +153,33 @@ final class DockerRunner implements LocalProtocol.Runner {
         return command;
     }
 
-    private Result executeCodeInternal(
-            String language,
-            String code,
-            String input) {
-
-        String containerName = "aicoach-" + UUID.randomUUID();
-
-        List<String> command = buildDockerCommand(
-                language,
-                code,
-                containerName);
-
+    private Result executeCodeInternal(Request request, ContainerReaper.Execution execution, boolean compiledLanguage) {
+        var command = buildDockerCommand(request.language(), request.code(), execution.name());
+        command.addAll(command.indexOf("-i") + 1, reaper.labels(execution));
+        String input = request.input();
         Process process;
-
         try {
-
-            process = docker(command).start();
-
+            process = DockerCli.docker(command).redirectErrorStream(true).start();
         } catch (IOException e) {
-
             return unavailable();
         }
+
+        AtomicBoolean revoked = new AtomicBoolean();
+        Thread monitor = Thread.startVirtualThread(() -> {
+            if ("DIRECT".equals(request.job().kind())) return;
+            try {
+                while (process.isAlive()) {
+                    Thread.sleep(500);
+                    if (process.isAlive() && reaper.state(request.job()) == LocalProtocol.State.STALE) {
+                        revoked.set(true);
+                        DockerCli.stop(process);
+                        break;
+                    }
+                }
+            } catch (InterruptedException done) {
+                Thread.currentThread().interrupt();
+            }
+        });
 
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
 
@@ -196,7 +205,7 @@ final class DockerRunner implements LocalProtocol.Runner {
 
                             outputExceeded.set(true);
 
-                            process.destroyForcibly();
+                            DockerCli.stop(process);
 
                             break;
                         }
@@ -232,27 +241,22 @@ final class DockerRunner implements LocalProtocol.Runner {
         // 언어별 실행 제한 시간
         // ======================================
 
-        boolean compiledLanguage = Set.of(
-                "Java",
-                "C",
-                "C++").contains(language);
-
-        int timeout = compiledLanguage
-                ? COMPILE_TIMEOUT
-                : DEFAULT_TIMEOUT;
-
         try {
 
             boolean finished = process.waitFor(
-                    timeout,
+                    execution.limit(),
                     TimeUnit.SECONDS);
 
             // 실행 시간 또는 출력 제한 초과
+            if (revoked.get()) {
+                reaper.abort(execution,"cancelled-or-reassigned");
+                return unavailable();
+            }
             if (!finished || outputExceeded.get()) {
 
-                process.destroyForcibly();
+                DockerCli.stop(process);
 
-                cleanupContainer(containerName);
+                reaper.abort(execution, outputExceeded.get() ? "output-limit" : "time-limit");
 
                 if (outputExceeded.get()) {
 
@@ -272,7 +276,7 @@ final class DockerRunner implements LocalProtocol.Runner {
             // 출력 제한 재확인
             if (outputExceeded.get()) {
 
-                cleanupContainer(containerName);
+                reaper.abort(execution, "output-limit");
 
                 return new Result(
                         "OUTPUT_LIMIT",
@@ -298,7 +302,10 @@ final class DockerRunner implements LocalProtocol.Runner {
             }
 
             // 런타임 오류
-            if (exitCode == 125 && output.startsWith("docker:")) return unavailable();
+            if (exitCode == 125 || exitCode == 126 || exitCode == 127) {
+                reaper.abort(execution, "start-failed");
+                if (output.startsWith("docker:")) return unavailable();
+            }
 
             if (exitCode != 0) {
 
@@ -314,42 +321,13 @@ final class DockerRunner implements LocalProtocol.Runner {
 
         } catch (InterruptedException e) {
 
-            process.destroyForcibly();
+            DockerCli.stop(process);
 
-            cleanupContainer(containerName);
+            reaper.abort(execution, "interrupted");
             Thread.currentThread().interrupt();
-
             return unavailable();
-        }
-    }
-
-    // ==========================================
-    // 비정상 종료 컨테이너 정리
-    // ==========================================
-
-    private void cleanupContainer(String name) {
-
-        try {
-
-            Process cleanup = docker(List.of("docker", "rm", "-f", name))
-                    .start();
-
-            if (!cleanup.waitFor(
-                    3,
-                    TimeUnit.SECONDS)) {
-
-                cleanup.destroyForcibly();
-                System.err.println("컨테이너 정리 시간 초과: " + name);
-            }
-
-        } catch (IOException e) {
-
-            System.err.println(
-                    "컨테이너 정리 실패: " + name);
-
-        } catch (InterruptedException e) {
-
-            Thread.currentThread().interrupt();
+        } finally {
+            monitor.interrupt();
         }
     }
 }

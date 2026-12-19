@@ -1,15 +1,22 @@
 # PowerShell 7.4+, run in a fresh pwsh process. Only a new loopback MySQL container is used.
+param([switch]$ResourceTests)
 $ErrorActionPreference = 'Stop'
-$api = 'http://127.0.0.1:18091/api'
-if (Get-NetTCPConnection -State Listen -LocalPort 18091,19135,19136 -ErrorAction SilentlyContinue) {
+$env:AICOACH_ENV = 'qa-' + [guid]::NewGuid().ToString('N')
+$env:AICOACH_REAP_SECONDS = '1'
+$env:AICOACH_REAP_GRACE_SECONDS = '1'
+Remove-Item Env:AICOACH_CLEANUP_KEY -ErrorAction SilentlyContinue
+$httpPort = if ($ResourceTests) { 18092 } else { 18091 }
+$workerPort = if ($ResourceTests) { 19155 } else { 19135 }
+$api = "http://127.0.0.1:$httpPort/api"
+if (Get-NetTCPConnection -State Listen -LocalPort @($httpPort,$workerPort,($workerPort+1),($workerPort+2)) -ErrorAction SilentlyContinue) {
     throw 'Queue QA ports occupied'
 }
 $jar = (Resolve-Path "$PSScriptRoot/build/libs/backend-0.0.1-SNAPSHOT.jar").Path
 $env:AICOACH_WORKER_KEY = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
-$env:AICOACH_WORKER_PORT = '19135'
+$env:AICOACH_WORKER_PORT = "$workerPort"
 $env:AICOACH_WORKER_CAPACITY = '1'
 $env:AICOACH_QUEUE_ENABLED = 'true'
-$env:AICOACH_QUEUE_PORT = '19136'
+$env:AICOACH_QUEUE_PORT = [string]($workerPort+1)
 $env:MYSQL_ROOT_PASSWORD = [guid]::NewGuid().ToString('N')
 $container = docker run --rm --pull=never -d -p 127.0.0.1::3306 -e MYSQL_ROOT_PASSWORD -e MYSQL_DATABASE=aicoach mysql:8.0
 if ($container -notmatch '^[a-f0-9]{64}$') { throw 'Cannot start private MySQL' }
@@ -30,7 +37,7 @@ function Start-QueueApi {
     $info.Environment['SPRING_DATASOURCE_USERNAME'] = 'root'
     $info.Environment['SPRING_DATASOURCE_PASSWORD'] = $env:MYSQL_ROOT_PASSWORD
     foreach ($arg in @('-jar',$jar,'--spring.config.location=classpath:/application.properties',
-            '--spring.profiles.active=migration-qa','--server.port=18091','--server.address=127.0.0.1',
+            '--spring.profiles.active=migration-qa',"--server.port=$httpPort",'--server.address=127.0.0.1',
             '--spring.flyway.locations=classpath:db/migration,classpath:db/judge-queue',
             '--aicoach.queue.capacity=4','--aicoach.queue.per-owner=3','--aicoach.queue.lease-seconds=36')) {
         $info.ArgumentList.Add($arg)
@@ -103,6 +110,10 @@ try {
         if ($session -eq $a) { $student=$user }
         Invoke-QueueApi $session '/auth/signup' $user $null 201 | Out-Null
         Invoke-QueueApi $session '/auth/login' $user | Out-Null
+    }
+    if ($ResourceTests) {
+        . "$PSScriptRoot/qa-docker-resources.ps1"
+        return
     }
     $submit = '/problems/1/submit'
     $run = '/problems/1/run'

@@ -72,6 +72,10 @@ class JudgeQueueMySqlTest extends IsolatedMySql {
             var claims = race(queue::claim).stream().filter(Objects::nonNull).toList();
             assertEquals(1, claims.size());
             var first = claims.getFirst();
+            var lookup = new ExecutionLookup(db);
+            var older = new LocalProtocol.Job("SUBMIT",id,JudgeQueue.hash(first.token()));
+            assertEquals(LocalProtocol.State.ACTIVE,lookup.state(older));
+            assertEquals(LocalProtocol.State.UNKNOWN,lookup.state(new LocalProtocol.Job("RUN",id,older.lease())));
             assertEquals("1", first.snapshot().tests().getFirst().input());
             assertEquals("print(1)", first.snapshot().code());
             db.update("UPDATE judge_jobs SET lease_until=UTC_TIMESTAMP(6) WHERE id=?", id);
@@ -80,12 +84,16 @@ class JudgeQueueMySqlTest extends IsolatedMySql {
             var second = queue.claim();
             assertNotEquals(first.token(), second.token());
             assertFalse(queue.renew(first));
+            assertEquals(LocalProtocol.State.STALE,lookup.state(older));
+            var current = new LocalProtocol.Job("SUBMIT",id,JudgeQueue.hash(second.token()));
+            assertEquals(LocalProtocol.State.ACTIVE,lookup.state(current));
             var accepted = judge.grade(second.snapshot(), (l,c,i) -> new LocalProtocol.Result("SUCCESS", i));
             assertEquals("ACCEPTED", accepted.status());
             queue.finish(first, accepted);
             assertEquals("RUNNING", queue.get(owner,id).jobStatus());
             race(() -> { queue.finish(second, accepted); return true; });
             assertEquals("COMPLETED", submit.call().jobStatus());
+            assertEquals(LocalProtocol.State.STALE,lookup.state(current));
             assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM submissions WHERE problem_id=1", Integer.class));
             assertEquals(10, db.queryForObject("SELECT SUM(xp) FROM experience WHERE problem_id=1", Integer.class));
             assertEquals(1, db.queryForObject("SELECT COUNT(*) FROM judge_jobs WHERE snapshot IS NULL AND submission_id IS NOT NULL", Integer.class));

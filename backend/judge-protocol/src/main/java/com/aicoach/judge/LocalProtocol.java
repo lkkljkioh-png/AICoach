@@ -9,6 +9,9 @@ import java.nio.charset.StandardCharsets;
 import java.security.*;
 import java.util.Base64;
 import java.util.Set;
+import java.util.UUID;
+import java.util.HexFormat;
+import java.util.function.Function;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 
@@ -51,9 +54,29 @@ public final class LocalProtocol {
         return new InetSocketAddress("127.0.0.1", port);
     }
 
-    public record Request(String language, String code, String input) {
+    public enum State { ACTIVE, STALE, UNKNOWN }
+
+    // Only an opaque fingerprint of the random lease token leaves the backend.
+    public record Job(String kind, String id, String lease) {
+        public Job {
+            if (!Set.of("RUN","SUBMIT","VALIDATE","DIRECT").contains(kind)
+                    || !UUID.fromString(id).toString().equals(id)
+                    || !("DIRECT".equals(kind) ? "-".equals(lease) : lease.matches("[a-f0-9]{64}")))
+                throw new IllegalArgumentException("Invalid job metadata");
+        }
+
+        public static Job direct() {
+            return new Job("DIRECT", UUID.randomUUID().toString(), "-");
+        }
+    }
+
+    public record Request(String language, String code, String input, Job job) {
+        public Request(String language, String code, String input) {
+            this(language, code, input, Job.direct());
+        }
+
         public Request {
-            if (language == null || !LANGUAGES.contains(language) || code == null || code.isBlank()
+            if (job == null || language == null || !LANGUAGES.contains(language) || code == null || code.isBlank()
                     || code.length() > MAX_CODE || input == null || input.length() > 65_535) {
                 throw new IllegalArgumentException("Invalid execution request");
             }
@@ -74,11 +97,53 @@ public final class LocalProtocol {
     }
 
     // API side: authenticate a fresh pull before reserving any database work.
-    public void authenticatePull(Socket socket) throws IOException {
+    public boolean authenticatePull(Socket socket, Function<Job, State> lookup) throws IOException {
         byte[] challenge = nonce();
         socket.getOutputStream().write(challenge);
         var in = new DataInputStream(socket.getInputStream());
-        verify(in, sign("pull", challenge));
+        byte[] tag = read(in, 32);
+        if (MessageDigest.isEqual(tag, sign("pull", challenge))) return true;
+        if (!MessageDigest.isEqual(tag, sign("probe", challenge))) throw new IOException();
+        byte[] body = read(in, in.readInt(), 256);
+        verify(in, sign("query", challenge, body));
+        var fields = new DataInputStream(new ByteArrayInputStream(body));
+        Job job = new Job(field(fields), field(fields), field(fields));
+        byte[] client = read(fields, 32);
+        if (fields.available() != 0) throw new IOException();
+        byte[] result = lookup.apply(job).name().getBytes(StandardCharsets.US_ASCII);
+        send(new DataOutputStream(socket.getOutputStream()), result, sign("state", challenge, client, body, result));
+        return false;
+    }
+
+    public State probe(int port, Job job) {
+        try (var socket = new Socket()) {
+            socket.connect(address(port), 500);
+            socket.setSoTimeout(1000);
+            var in = new DataInputStream(socket.getInputStream());
+            var out = new DataOutputStream(socket.getOutputStream());
+            byte[] challenge = read(in, 32);
+            out.write(sign("probe", challenge));
+            byte[] client = nonce();
+            var buffer = new ByteArrayOutputStream();
+            buffer.write(encode(job.kind(), job.id(), job.lease()));
+            buffer.write(client);
+            byte[] body = buffer.toByteArray();
+            send(out, body, sign("query", challenge, body));
+            byte[] result = read(in, in.readInt(), 16);
+            verify(in, sign("state", challenge, client, body, result));
+            return State.valueOf(new String(result, StandardCharsets.US_ASCII));
+        } catch (IOException | IllegalArgumentException unavailable) {
+            return State.UNKNOWN;
+        }
+    }
+
+    // Domain-separated integrity check, valid only for this immutable container description.
+    public String containerSeal(String description) {
+        try {
+            return HexFormat.of().formatHex(sign("container", description.getBytes(StandardCharsets.US_ASCII)));
+        } catch (IOException impossible) {
+            throw new IllegalStateException(impossible);
+        }
     }
 
     // Worker side. Each case still uses the original mutual authentication protocol.
@@ -110,7 +175,8 @@ public final class LocalProtocol {
         out.write(client);
         byte[] server = read(in, 32);
         verify(in, sign("server", client, server));
-        byte[] body = encode(request.language(), request.code(), request.input());
+        byte[] body = encode(request.language(), request.code(), request.input(),
+                request.job().kind(), request.job().id(), request.job().lease());
         send(out, body, sign("request", client, server, body));
         socket.setSoTimeout(30_000);
         byte[] response = read(in, in.readInt(), 64 * 1024);
@@ -131,7 +197,8 @@ public final class LocalProtocol {
         byte[] body = read(in, in.readInt(), 256 * 1024);
         verify(in, sign("request", client, server, body));
         var fields = new DataInputStream(new ByteArrayInputStream(body));
-        Request request = new Request(field(fields), field(fields), field(fields));
+        Request request = new Request(field(fields), field(fields), field(fields),
+                new Job(field(fields), field(fields), field(fields)));
         if (fields.available() != 0) throw new IOException();
         Result result = runner.execute(request);
         byte[] response = encode(result.status(), result.output());

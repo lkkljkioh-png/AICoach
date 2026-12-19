@@ -17,7 +17,8 @@ $info.ArgumentList.Add($jar)
 $info.Environment.Clear()
 foreach ($name in @('PATH','SystemRoot','USERPROFILE','APPDATA','LOCALAPPDATA','HOME','TEMP','TMP',
         'AICOACH_WORKER_KEY','AICOACH_WORKER_PORT','AICOACH_WORKER_CAPACITY',
-        'AICOACH_QUEUE_ENABLED','AICOACH_QUEUE_PORT')) {
+        'AICOACH_ENV','AICOACH_CLEANUP_KEY','AICOACH_REAP_SECONDS','AICOACH_REAP_GRACE_SECONDS',
+        'AICOACH_DOCKER_CLI_SECONDS','AICOACH_QUEUE_ENABLED','AICOACH_QUEUE_PORT')) {
     $value = [Environment]::GetEnvironmentVariable($name)
     if ($value) { $info.Environment[$name] = $value }
 }

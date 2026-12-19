@@ -118,7 +118,7 @@ class JudgeWorkerTest {
     @Test void allLanguagesShareTheSameDockerRestrictions() {
         assertEquals(5, LocalProtocol.LANGUAGES.size());
         for (String language : LocalProtocol.LANGUAGES) {
-            var cmd = new DockerRunner().buildDockerCommand(language, "print(1)", "qa");
+            var cmd = DockerRunner.buildDockerCommand(language, "print(1)", "qa");
             var prefix = List.of("docker", "run", "--pull=never", "--log-driver=none", "--rm",
                     "--name", "qa", "--network", "none", "--read-only", "--cap-drop", "ALL",
                     "--security-opt", "no-new-privileges", "--pids-limit", "64",

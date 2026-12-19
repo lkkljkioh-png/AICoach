@@ -22,6 +22,7 @@ import java.util.concurrent.atomic.AtomicLong;
 @ConditionalOnProperty(name = "aicoach.queue.enabled", havingValue = "true")
 public class WorkerPullServer implements SmartLifecycle {
     private static final Logger log = LoggerFactory.getLogger(WorkerPullServer.class);
+    private final ExecutionLookup lookup;
     private final JudgeQueue queue;
     private final ProblemJobs problems;
     private final AtomicLong turns = new AtomicLong();
@@ -35,7 +36,8 @@ public class WorkerPullServer implements SmartLifecycle {
     private volatile ServerSocket listener;
     private ScheduledExecutorService maintenance;
 
-    public WorkerPullServer(ProblemJobs problems, JudgeQueue queue, JudgeService judge, QueueSettings settings, JudgeCapacityService capacity) {
+    public WorkerPullServer(ExecutionLookup lookup, ProblemJobs problems, JudgeQueue queue, JudgeService judge, QueueSettings settings, JudgeCapacityService capacity) {
+        this.lookup = lookup;
         this.problems = problems;
         this.queue = queue;
         this.judge = judge;
@@ -85,7 +87,7 @@ public class WorkerPullServer implements SmartLifecycle {
                     try (socket) {
                         socket.setSoTimeout(2000);
                         try (var timeout = LocalProtocol.deadline(socket)) {
-                            protocol.authenticatePull(socket);
+                            if (!protocol.authenticatePull(socket, lookup::state)) return;
                         }
                         serve(socket);
                     } catch (IOException ignored) {
@@ -117,14 +119,16 @@ public class WorkerPullServer implements SmartLifecycle {
             if (check != null) {
                 turns.set(0);
                 try {
-                    problems.finish(check, judge.grade(check.snapshot(), execution(socket)));
+                    problems.finish(check, judge.grade(check.snapshot(), execution(socket,
+                            new LocalProtocol.Job("VALIDATE", check.id(), JudgeQueue.hash(check.token())))));
                 } catch (RuntimeException ex) {
                     problems.retry(check);
                 }
             } else if (job != null) {
                 turns.updateAndGet(value -> Math.min(3, value + 1));
                 try {
-                    var run = execution(socket);
+                    var run = execution(socket, new LocalProtocol.Job(job.snapshot().submit() ? "SUBMIT" : "RUN",
+                            job.id(), JudgeQueue.hash(job.token())));
                     var result = judge.grade(job.snapshot(), (language, code, input) -> {
                         if (!queue.renew(job)) throw new LostLease();
                         return run.run(language, code, input);
@@ -143,11 +147,11 @@ public class WorkerPullServer implements SmartLifecycle {
         socket.getOutputStream().write(0);
     }
 
-    private JudgeService.Execution execution(Socket socket) {
+    private JudgeService.Execution execution(Socket socket, LocalProtocol.Job job) {
         return (language, code, input) -> {
             try {
                 var response = protocol.nextCase(socket,
-                        new LocalProtocol.Request(language, code, input == null ? "" : input));
+                        new LocalProtocol.Request(language, code, input == null ? "" : input, job));
                 if ("BUSY".equals(response.status())) throw new Busy();
                 if ("UNAVAILABLE".equals(response.status())) throw new IOException();
                 return response;

@@ -53,6 +53,7 @@ function Run-Phase([string]$name, [bool]$queue, [int]$slots, [string[]]$spec, [i
     $key = [Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
     $flag = $queue.ToString().ToLowerInvariant()
     $workerEnv = @{
+        AICOACH_ENV=('qa-' + [guid]::NewGuid().ToString('N'))
         AICOACH_WORKER_KEY=$key; AICOACH_WORKER_PORT="$workerPort";
         AICOACH_WORKER_CAPACITY="$slots"; AICOACH_QUEUE_ENABLED=$flag;
         AICOACH_QUEUE_PORT="$queuePort"

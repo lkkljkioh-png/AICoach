@@ -1,3 +1,57 @@
+# 2026-12-19 배포 전 안정화 STEP 2 QA
+
+기준 커밋 da8b5c2. [실행 자원과 고아 컨테이너 회수 운영 절차](DOCKER_RECOVERY.md). 개발 환경 설정 및 Flyway 변경 없음. 아래 수치는 단일 Windows 호스트의 Docker Desktop 실행 결과다. 부하 환경의 성능 보장값은 아니다.
+
+## 실행 환경 및 범위
+
+- backend에서 AICOACH_MYSQL_TESTS=1, AICOACH_DOCKER_TESTS=1, AICOACH_ADMIN_BOOTSTRAP_ENABLED=false로 gradlew.bat --offline bootJar :judge-worker:jar test --rerun-tasks 실행. JUnit 백엔드 215건, Worker 16건, 총 231건 통과. 실패·오류·건너뜀 0건.
+- 총계에 포함된 일회용 MySQL 8 통합 테스트 15건은 관리자 7건, 일반 큐 1건, 문제 작업 7건이다. 이전 Lease와 재할당된 Lease 구별, 완료·취소 후 조회, 모의 Gemini 응답 도착 전 취소, 저장 및 XP 중복 방지를 포함한다.
+- Worker 단위 테스트에서 명령 응답과 시간을 제어해 서명·환경 불일치, 삭제 직전 ID 변화, 활성 소유자, UNKNOWN, 재시도 상한, 중복 순회 억제 및 삭제 중인 동료 작업을 검사했다. 소켓 인증과 별도 Java 프로세스 시간 초과도 검증했다.
+- Worker 실제 Docker 테스트는 전용 환경에서 Python 컨테이너를 생성했다. 읽기 전용 루트·네트워크 none·tmpfs 1개 및 /tmp/qa-marker 생성을 확인했다. 다른 환경의 회수기가 해당 컨테이너를 유지했고, 같은 환경의 회수기 두 개가 동시에 검사한 뒤 0개였다. 컨테이너에 종속된 tmpfs 외 호스트 임시 실행 파일은 만들지 않았다. 실제 docker wait 프로세스는 1초 제한에서 1,048ms 후 반환했다. 존재하지 않는 대상의 inspect 실패를 확인했다.
+- 실제 프로세스 시험은 별개의 일회용 MySQL 8과 무작위 QA 환경명, 인증 키, 루프백 포트를 사용했다. 아래 두 스크립트는 저장소 루트에서 별도 pwsh 프로세스로 실행한다.
+
+## 장애 시험 실측
+
+`pwsh -NoProfile -File backend/qa-judge-queue.ps1 -ResourceTests` 통과. 회수 주기와 유예는 각각 1초다. 정상·오류는 접수부터 결과와 잔존 여부 확인까지, 장애는 해당 신호부터 Docker에서 기존 ID 소멸을 관측하기까지 측정했다. 재배정은 다른 ID의 running 상태를 관측한 시점이다. 폴링과 명령 비용이 포함된다.
+
+| 시나리오 | 최종 실행 측정값 |
+|---|---|
+| 정상 C 실행 / 컴파일 실패 / Python 종료코드 125 / 시간 초과 | 각각 2,267 / 898 / 1,439 / 5,959ms, 종료 후 각 0개 |
+| Worker 강제 종료 후 재시작 | 새 Lease 지문 및 ID 확인 1,902ms, 이전 ID 회수 확인 2,220ms |
+| 실행 중 취소 | 941ms |
+| 격리 DB에서 Lease 만료 | 이전 ID 회수 1,002ms, 재배정 2,272ms, 후속 실행 취소 945ms |
+| 개인 문제 검증 도중 취소 | 724ms, 개인 문제 저장 0건 |
+| API와 Python 실행 Worker 중단 | 고아 ID 회수 7,705ms. 동시에 실행한 다른 Worker의 C 작업은 계속 살아 있었고 장애 주입 이후 18,520ms 시점에 자체 시간 제한으로 종료 |
+| 보호 대상 | 정상 실행과 고아 동시 존재 확인. 무관한 컨테이너와 다른 환경 레이블의 무해한 대조 컨테이너도 시험 종료까지 유지. 이후 시험이 만든 두 ID만 정리 |
+
+`pwsh -NoProfile -File backend/qa-judge-queue.ps1`에서 일반 채점과 개인 검증 중 각각 Worker·API 프로세스를 강제 종료하고 재기동했다. 제출 2개·XP 10점, 실제 Python·JavaScript·Java·C·C++ 각 5개 통과 및 개인 문제 1개 저장, XP 불변을 확인했다.
+
+## 오류와 미검증 범위
+
+동시 회수 초기 시험에서 같은 대상의 실패 명령 2회가 기록됐다. 실패 후 전체 ID로 삭제 중·소멸 여부를 재확인하도록 수정했다. 최종 시험에서 명시적 삭제 성공 1건과 경합한 명령 실패 1건이 기록됐다. 실패 카운터는 Docker 명령 및 확인 오류를 포함하므로 잔존 개수와 다르다. 사용자 프로그램의 125 종료도 인프라 장애로 오인하지 않도록 기존 판정 조건을 유지하고 회귀 시험을 추가했다.
+
+실제 Gemini, 종합 부하, 전체 Playwright는 요청 범위에서 제외했다. 물리적 MySQL 네트워크 분리와 Docker 데몬 중지는 수행하지 않았다. API 중단은 실제 프로세스로, Docker 삭제 지속 실패는 모의 명령으로 검증했다. 이전 키 또는 서명 없는 컨테이너는 자동 삭제하지 않는다.
+
+## 보존 확인
+
+테스트 전후 docker ps -a --no-trunc로 정지 상태까지 비교했다. 두 시점 모두 aicoach-mysql 한 개였으며 전체 ID e70e0e35057c0fad18ea6ed15805738ebb9065c49b984031ce70f09dc37ad982가 일치했다. 추가 및 소실 ID 0개, 테스트 컨테이너 잔존 0개다. 개발 DB에는 읽기 전용 CHECKSUM TABLE만 수행했다. 13개 체크섬 모두 일치했다.
+
+| 개발 DB 테이블 | 전후 동일 체크섬 |
+|---|---:|
+| ai_coding_sessions | 3332626404 |
+| ai_learning_plans | 1798671967 |
+| code_drafts | 1113736513 |
+| experience | 3584663994 |
+| flyway_schema_history | 909422871 |
+| learning_plans | 0 |
+| personal_problem_owners | 3593101171 |
+| problem_test_cases | 1941977474 |
+| problems | 2233724176 |
+| qa_answers | 3494081691 |
+| qa_questions | 865512188 |
+| submissions | 2196527178 |
+| users | 299237651 |
+
 # 2026-12-19 배포 전 안정화 STEP 1 QA
 
 기준 커밋 94fc610. [설계와 적용 조건](PROBLEM_JOBS.md). 아래 결과는 이번 실행에 한정한다.
