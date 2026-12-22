@@ -250,11 +250,6 @@ public class PersonalizedProblemController {
                 // 문제 생성 및 다국어 Docker 검증 최대 3회
                 for (int attempt = 1; attempt <= 3; attempt++) {
 
-                        System.out.println(
-                                        "[AI PROBLEM] 생성 및 검증 시도: "
-                                                        + attempt
-                                                        + "/3");
-
                         try {
 
                                 // 하나의 문제와 5개 언어 정답 코드 생성
@@ -273,10 +268,6 @@ public class PersonalizedProblemController {
 
                                 if (duplicate) {
 
-                                        System.out.println(
-                                                        "[AI PROBLEM] 중복 문제 제목 감지: "
-                                                                        + newTitle);
-
                                         lastFailure = "기존 문제와 제목이 중복되었습니다.";
 
                                         continue;
@@ -289,16 +280,6 @@ public class PersonalizedProblemController {
                                 saved = personalizedService.save(
                                                 userId,
                                                 problem);
-
-                                System.out.println(
-                                                "[AI PROBLEM] DB 저장 성공: "
-                                                                + saved.problemId());
-
-                                System.out.println(
-                                                "[AI PROBLEM] 전체 언어 검증 결과: "
-                                                                + saved.passed()
-                                                                + "/"
-                                                                + saved.total());
 
                                 break;
 
@@ -314,10 +295,6 @@ public class PersonalizedProblemController {
                                 lastFailure = e.getReason() == null
                                                 ? "Docker 정답 검증 실패"
                                                 : e.getReason();
-
-                                System.out.println(
-                                                "[AI PROBLEM] 검증 실패: "
-                                                                + lastFailure);
                         }
                 }
 

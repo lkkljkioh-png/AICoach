@@ -41,7 +41,7 @@ public class AIFeedbackService {
         factory.setConnectTimeout(10000);
         factory.setReadTimeout(60000);
 
-        this.client = RestClient.builder()
+        this.client = RestClient.builder().requestInterceptor(GeminiBudget.INSTANCE)
                 .requestFactory(factory)
                 .build();
     }
@@ -172,25 +172,16 @@ public class AIFeedbackService {
             String feedback = extractText(response);
 
             if (feedback.isBlank()) {
-                System.err.println(
-                        "[Gemini] 응답에 분석 텍스트가 없습니다.");
-
                 throw new ResponseStatusException(
                         HttpStatus.BAD_GATEWAY,
                         "Gemini 분석 결과가 비어 있습니다.");
             }
-
-            System.out.println(
-                    "[Gemini] AI 코드 분석 성공: " + model);
 
             return new FeedbackResult(feedback);
 
         } catch (RestClientResponseException e) {
 
             int status = e.getStatusCode().value();
-
-            System.err.println(
-                    "[Gemini] HTTP 오류: " + status);
 
             throw new ResponseStatusException(
                     status == 429 || status == 503
@@ -204,19 +195,12 @@ public class AIFeedbackService {
 
         } catch (RestClientException e) {
 
-            System.err.println(
-                    "[Gemini] 연결 오류: " + e.getClass().getSimpleName());
-
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
                     "Gemini 서버 연결에 실패했습니다.",
                     e);
 
         } catch (Exception e) {
-
-            System.err.println(
-                    "[Gemini] 응답 처리 오류: "
-                            + e.getClass().getSimpleName());
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,

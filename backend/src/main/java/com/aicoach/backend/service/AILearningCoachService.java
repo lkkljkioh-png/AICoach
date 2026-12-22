@@ -48,7 +48,7 @@ public class AILearningCoachService {
         factory.setConnectTimeout(10000);
         factory.setReadTimeout(60000);
 
-        this.client = RestClient.builder()
+        this.client = RestClient.builder().requestInterceptor(GeminiBudget.INSTANCE)
                 .requestFactory(factory)
                 .build();
     }
@@ -204,17 +204,9 @@ public class AILearningCoachService {
                             userId,
                             coaching));
 
-            System.out.println(
-                    "[AI COACH] 학습 계획 DB 저장 완료: "
-                            + savedPlan.getId());
-
             return new CoachResponse(coaching);
 
         } catch (RestClientResponseException e) {
-
-            System.err.println(
-                    "[AI COACH] Gemini HTTP "
-                            + e.getStatusCode().value());
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,

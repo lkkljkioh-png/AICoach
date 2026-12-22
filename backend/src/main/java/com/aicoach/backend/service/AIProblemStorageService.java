@@ -85,36 +85,15 @@ public class AIProblemStorageService {
 
             String code = solutions.get(language);
 
-            System.out.println(
-                    "[AI VALIDATION] "
-                            + language
-                            + " 검증 시작");
-
             JudgeService.JudgeResult result = judgeService.validateGeneratedSolution(
                     language,
                     code,
                     generated.testCases());
 
-            System.out.println(
-                    "[AI VALIDATION] "
-                            + language
-                            + " / "
-                            + result.status()
-                            + " / "
-                            + result.passed()
-                            + "/"
-                            + result.total());
-
             // 하나라도 검증 실패하면 DB 저장 중단
             if (!"ACCEPTED".equals(result.status()) ||
                     result.passed() != REQUIRED_TEST_CASES ||
                     result.total() != REQUIRED_TEST_CASES) {
-
-                System.err.println(
-                        "[AI VALIDATION] 검증 실패: "
-                                + language
-                                + " / "
-                                + result.status());
 
                 throw new ResponseStatusException(
                         HttpStatus.UNPROCESSABLE_ENTITY,
@@ -142,12 +121,6 @@ public class AIProblemStorageService {
                     HttpStatus.UNPROCESSABLE_ENTITY,
                     "전체 언어의 정답 코드 검증에 실패했습니다.");
         }
-
-        System.out.println(
-                "[AI VALIDATION] 전체 언어 검증 완료: "
-                        + totalPassed
-                        + "/"
-                        + totalTests);
 
         return new VerifiedProblem(generated, totalPassed, totalTests);
     }
@@ -432,13 +405,6 @@ public class AIProblemStorageService {
         problem.setPublished(true);
 
         problemRepository.save(problem);
-
-        System.out.println(
-                "[AI PROBLEM STORAGE] 문제 공개 완료");
-
-        System.out.println(
-                "[AI PROBLEM STORAGE] 문제 ID: "
-                        + problem.getId());
 
 
         return new SaveResponse(

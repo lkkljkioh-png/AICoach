@@ -7,7 +7,12 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class BackendApplication {
 
 	public static void main(String[] args) {
-		SpringApplication.run(BackendApplication.class, args);
+		var app = new SpringApplication(BackendApplication.class);
+        app.addInitializers(context -> {
+            var env = context.getEnvironment();
+            if (env.matchesProfiles("prod")) Production.validate(env);
+        });
+        app.run(args);
 	}
 
 }

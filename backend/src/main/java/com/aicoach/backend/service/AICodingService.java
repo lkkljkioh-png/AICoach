@@ -65,7 +65,7 @@ public class AICodingService {
         factory.setConnectTimeout(10000);
         factory.setReadTimeout(60000);
 
-        this.client = RestClient.builder()
+        this.client = RestClient.builder().requestInterceptor(GeminiBudget.INSTANCE)
                 .requestFactory(factory)
                 .build();
     }

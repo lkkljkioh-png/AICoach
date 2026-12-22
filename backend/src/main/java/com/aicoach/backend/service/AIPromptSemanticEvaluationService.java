@@ -36,7 +36,7 @@ public class AIPromptSemanticEvaluationService {
         factory.setConnectTimeout(10000);
         factory.setReadTimeout(30000);
 
-        this.client = RestClient.builder()
+        this.client = RestClient.builder().requestInterceptor(GeminiBudget.INSTANCE)
                 .requestFactory(factory)
                 .build();
     }

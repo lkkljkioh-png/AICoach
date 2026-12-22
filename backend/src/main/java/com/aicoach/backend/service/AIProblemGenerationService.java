@@ -42,7 +42,7 @@ public class AIProblemGenerationService {
         factory.setConnectTimeout(10000);
         factory.setReadTimeout(120000);
 
-        this.client = RestClient.builder()
+        this.client = RestClient.builder().requestInterceptor(GeminiBudget.INSTANCE)
                 .requestFactory(factory)
                 .build();
     }
@@ -405,10 +405,6 @@ public class AIProblemGenerationService {
                             2, attempt - 1)
                             * 1000L;
 
-                    System.out.println(
-                            "[AI PROBLEM] Gemini 503 - retry "
-                                    + attempt + "/3");
-
                     try {
 
                         Thread.sleep(delay);
@@ -429,12 +425,6 @@ public class AIProblemGenerationService {
 
             int status = e.getStatusCode().value();
 
-            System.err.println(
-                    "[GEMINI ERROR] HTTP " + status);
-
-            System.err.println(
-                    "[GEMINI ERROR] Model: " + model);
-
             throw new ResponseStatusException(
                     status == 429 || status == 503
                             ? HttpStatus.SERVICE_UNAVAILABLE
@@ -443,10 +433,6 @@ public class AIProblemGenerationService {
                             + status);
 
         } catch (RestClientException e) {
-
-            System.err.println(
-                    "[GEMINI_CONNECTION_ERROR] "
-                            + e.getClass().getSimpleName());
 
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
@@ -492,34 +478,13 @@ public class AIProblemGenerationService {
             // 문제 데이터 유효성 검증
             validateProblem(problem);
 
-            System.out.println(
-                    "[AI PROBLEM] 난이도: "
-                            + problem.level());
-
-            System.out.println(
-                    "[AI PROBLEM] 지원 언어: "
-                            + problem.referenceSolutions()
-                                    .keySet());
-
-            System.out.println(
-                    "[AI PROBLEM] 테스트케이스: "
-                            + problem.testCases().size());
-
             return problem;
 
         } catch (ResponseStatusException e) {
 
-            System.err.println(
-                    "[GENERATION_VALIDATION_ERROR] "
-                            + e.getStatusCode());
-
             throw e;
 
         } catch (Exception e) {
-
-            System.err.println(
-                    "[AI PROBLEM PARSE ERROR] "
-                            + e.getClass().getSimpleName());
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,
