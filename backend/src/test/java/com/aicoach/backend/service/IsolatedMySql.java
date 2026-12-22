@@ -23,7 +23,7 @@ public abstract class IsolatedMySql {
 
     @BeforeAll protected static void start() throws Exception {
         container = docker("run","--rm","--pull=never","-d","-e","MYSQL_ROOT_PASSWORD",
-                "--tmpfs","/var/lib/mysql:rw,size=1g","--memory=1536m","-p","127.0.0.1::3306","mysql:8.0");
+                "--tmpfs","/var/lib/mysql:rw,size=1g","--memory=1536m","-p","127.0.0.1::3306","1".equals(System.getenv("AICOACH_MYSQL_84")) ? "mysql:8.4" : "mysql:8.0");
         assertTrue(container.matches("[0-9a-f]{64}"));
         String host = docker("port", container, "3306/tcp");
         assertTrue(host.matches("127[.]0[.]0[.]1:[0-9]+"));
