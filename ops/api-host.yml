@@ -1,0 +1,19 @@
+# Overlay on compose.yml. Disable the local worker by default.
+services:
+  worker:
+    profiles: [cohost-disabled]
+  api:
+    ports: ["${BIND_IP:?}:29443:29443"]
+  relay:
+    image: aicoach-relay:${RELEASE:?}
+    build: {context: ., dockerfile: relay.Dockerfile}
+    network_mode: service:api
+    depends_on: {api: {condition: service_healthy}}
+    environment: {ROLE: api, BIND_IP: "${BIND_IP:?}", PEER_IP: "${PEER_IP:?}"}
+    volumes: ["./identity:/identity:ro"]
+    read_only: true
+    tmpfs: ["/tmp:size=2m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    logging: {driver: local, options: {max-size: "5m", max-file: "2"}}

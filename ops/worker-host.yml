@@ -1,0 +1,32 @@
+x-safe: &safe
+  read_only: true
+  tmpfs: ["/tmp:size=64m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  logging: {driver: local, options: {max-size: "5m", max-file: "2"}}
+services:
+  worker:
+    <<: *safe
+    image: aicoach-worker:${RELEASE:?}
+    ports: ["${BIND_IP:?}:29443:29443"]
+    group_add: ["${DOCKER_GID:?}"]
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
+    mem_limit: ${WORKER_RAM:-256m}
+    pids_limit: 200
+    stop_grace_period: 70s
+    environment:
+      AICOACH_WORKER_KEY: ${AICOACH_WORKER_KEY:?}
+      AICOACH_CLEANUP_KEY: ${AICOACH_CLEANUP_KEY:?}
+      AICOACH_QUEUE_ENABLED: "true"
+      AICOACH_WORKER_CAPACITY: ${JUDGE_LIMIT:-1}
+    healthcheck:
+      test: [CMD-SHELL, "docker version >/dev/null && nc -w 2 127.0.0.1 19125 </dev/null"]
+      interval: 15s
+  relay:
+    <<: *safe
+    image: aicoach-relay:${RELEASE:?}
+    network_mode: service:worker
+    depends_on: [worker]
+    environment: {ROLE: worker, BIND_IP: "${BIND_IP:?}", PEER_IP: "${PEER_IP:?}"}
+    volumes: ["./identity:/identity:ro"]
