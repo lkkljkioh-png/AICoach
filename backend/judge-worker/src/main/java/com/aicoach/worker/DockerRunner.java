@@ -10,6 +10,11 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 final class DockerRunner implements LocalProtocol.Runner {
+    // Explicit allowlist. Neither the image name nor the tag comes from a submission.
+    private static String image(String name, String development) {
+        return "prod".equals(System.getenv("AICOACH_ENV")) ? "aicoach-judge-" + name + ":52" : development;
+    }
+
     private static final int MAX_OUTPUT_BYTES = LocalProtocol.MAX_OUTPUT;
     private static final int DEFAULT_TIMEOUT = 5;
     private static final int COMPILE_TIMEOUT = 20;
@@ -70,7 +75,7 @@ final class DockerRunner implements LocalProtocol.Runner {
                         + "'<submission>','exec'))";
 
                 command.addAll(List.of(
-                        "python:3.12-alpine",
+                        image("python", "python:3.12-alpine"),
                         "python",
                         "-I",
                         "-B",
@@ -86,7 +91,7 @@ final class DockerRunner implements LocalProtocol.Runner {
                         + "'base64').toString('utf8'))";
 
                 command.addAll(List.of(
-                        "node:22-alpine",
+                        image("node", "node:22-alpine"),
                         "node",
                         "-e",
                         runner,
@@ -103,7 +108,7 @@ final class DockerRunner implements LocalProtocol.Runner {
                         """;
 
                 command.addAll(List.of(
-                        "eclipse-temurin:21-jdk-alpine",
+                        image("java", "eclipse-temurin:21-jdk-alpine"),
                         "sh",
                         "-c",
                         runner,
@@ -121,7 +126,7 @@ final class DockerRunner implements LocalProtocol.Runner {
                         """;
 
                 command.addAll(List.of(
-                        "gcc:14",
+                        image("gcc", "gcc:14"),
                         "sh",
                         "-c",
                         runner,
@@ -139,7 +144,7 @@ final class DockerRunner implements LocalProtocol.Runner {
                         """;
 
                 command.addAll(List.of(
-                        "gcc:14",
+                        image("gcc", "gcc:14"),
                         "sh",
                         "-c",
                         runner,

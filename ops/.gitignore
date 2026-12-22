@@ -1,0 +1,12 @@
+prod.env
+tls/
+backups/
+*.age
+*.key
+.lock
+tmp*/
+.migration-reviewed
+__pycache__/
+identity/
+worker.env
+api.env

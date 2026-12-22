@@ -23,6 +23,10 @@ public final class JudgeWorker {
 
     public static void main(String[] args) throws IOException {
         var env = System.getenv();
+        if ("prod".equals(env.get("AICOACH_ENV")) &&
+                (env.get("AICOACH_CLEANUP_KEY") == null ||
+                 env.get("AICOACH_CLEANUP_KEY").equals(env.get("AICOACH_WORKER_KEY"))))
+            throw new IllegalArgumentException("Separate cleanup key required");
         var protocol = new LocalProtocol(env.get("AICOACH_WORKER_KEY"));
         int port = Integer.parseInt(env.getOrDefault("AICOACH_WORKER_PORT", "19125"));
         int capacity = Integer.parseInt(env.getOrDefault("AICOACH_WORKER_CAPACITY", "3"));
