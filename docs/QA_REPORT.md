@@ -416,3 +416,46 @@ Playwright 전체 목록 364건 중 92건을 실행했다. 별도 QA 묶음 272�
 - 세션 자연 만료 검증
 - 다중 서버 환경의 분산 Rate Limiting 검토
 - 실제 클라우드 배포 환경 검증
+
+
+## STEP 5 운영 보안 검증 · 2026-12-22
+
+기준 커밋 6f45d9f에서 별도 체크아웃을 만들었다. Windows와 Docker Desktop Linux 엔진, JDK 25, MySQL 8.0.46을 사용했다. 운영 승인은 차단한다. [위협 모델과 잔존 위험](SECURITY.md), [배포 가이드](DEPLOYMENT.md), [복원 절차](OPERATIONS.md)를 참조한다.
+
+| 항목 | 판정 | 실제 증거와 제한 |
+|---|---|---|
+| Gradle | PASS | backend 217건, judge-worker 16건, 실패·오류·건너뜀 0건. MySQL 및 Docker 전용 테스트를 활성화했다. 최종 Worker 작업은 동일 입력으로 캐시를 재사용했다. |
+| 인증·웹 | PASS 범위 한정 | ops/verify.py에서 prod 키 누락 시 비정상 종료와 빈 스키마, 정상 설정 기동, 빈 Origin 및 타 출처 403, 허용 출처 가입 201, nosniff, 비정상 로그인 10회 401 후 429를 확인했다. |
+| Playwright | PASS 범위 한정 | core 및 isolated 중 23건 통과. 9개 화면 렌더링, 익명 접근 차단, 로그인·중복 가입·일반 사용자 관리자 접근 거부·로그아웃 등을 포함한다. 전체 브라우저 스위트는 NOT RUN이다. |
+| 작업 복구 | PASS 범위 한정 | JudgeQueueMySqlTest, ProblemJobsMySqlTest와 DockerResourceTest에서 만료 lease, 재시도·취소 경쟁, 제출 중복, 재시작 재생, 실제 timeout·tmpfs·정리를 확인했다. STEP 3 장시간 부하와 호스트 강제 종료 훈련은 NOT RUN이다. |
+| Flyway와 실제 복원 | PASS 범위 한정 | 빈 DB에서 prod V1~V5와 validate 기동 후 가입 데이터를 mysqldump로 추출해 별도 tmpfs MySQL에 복원했다. 원본·복원본 모두 성공 이력 5건, BCrypt 접두어 가입자 1명, problem_job_limits 3건을 확인했다. 전체 데이터 무결성·age 경로와 재해 복구 시간은 NOT RUN이다. |
+| 빌드와 HTTPS | PASS | npm ci와 Vite 빌드, API·Worker·웹 이미지 빌드, Compose 4개 healthy, 임시 자체 서명 TLS로 / 200, /api/auth/me 401, /api/rankings 200, /internal/ready 404를 확인했다. 자동 검증 후 해당 프로젝트와 볼륨을 정리했다. CA 신뢰 검증은 제외했다. |
+| AI | PASS 범위 한정 | GeminiBudgetTest에서 한도·날짜 변경·본문 초과, 기존 테스트에서 사용자 한도와 모의 장애를 확인했다. 실서비스 Gemini 호출은 수행하지 않았다. |
+| 비밀 점검 | 검출 0 | ops/scan.py로 원본 로컬 전체 참조 65커밋의 blob·commit·tag 755개, 작업 파일, 번들, 앱 JAR 내부 자체 파일을 패턴 검사했다. 원격 미수신 객체, 삭제된 참조, 임의 형식 키와 실제 운영 로그 전체는 보장하지 않는다. |
+| Trivy 재검사 | PASS 범위 한정 | HIGH·CRITICAL 기준 npm 잠금 파일, API·웹·Worker 이미지 취약점 0건. 세 이미지의 동일 등급 비밀 탐지 0건. DOMPurify 3.5.0, Tomcat 11.0.29, Alpine 패키지 패치를 적용했다. |
+| Trivy MySQL | **FAIL** | mysql:8.0에서 OS HIGH 162, Python HIGH 8 및 CRITICAL 1, gosu HIGH 29 및 CRITICAL 1을 보고했다. 패키지별 중복 포함이며 실제 악용 가능성을 판정한 수가 아니다. 수정된 이미지로 호환성과 복원을 재검증해야 한다. |
+| 추가 검증 | NOT RUN | 언어별 채점 이미지 CVE 검사, 모든 사용자 간 접근 조합, 저장형 XSS, 세션 만료 대기·위조 쿠키, 분산 DoS, 전체 로그 유출 검증, 실제 Linux 운영 스크립트 전 과정, seccomp·AppArmor·IMDS 실증, AWS 및 월 비용 검증이 남았다. Bash 문법과 Compose 구성은 확인했다. |
+| 적용 대상 없음 | N/A | JWT 및 비밀번호 재설정 기능은 현재 API에 없다. |
+
+검증 중 MySQL의 포트 개방만 확인하던 절차를 인증 쿼리로 바꿨고, CORS 거부 시 헤더 누락을 필터로 수정했다. 임시 Compose 변수의 관리자 주소가 JUnit 초기화를 차단한 실행은 실패로 처리하고 별도 셸에서 다시 통과했다. 기존 테스트와 마이그레이션 파일은 변경하지 않았다.
+
+
+## STEP 5-2 최종 로컬 결과 · 2026-12-22
+
+기준은 codex/judge-worker의 6f45d9f다. 원본의 STEP 5 변경 36개 해시를 대조하고 복제본에서 검증했다. 기존 개발 DB나 실제 Gemini 키는 사용하지 않았다. 아래 결과가 STEP 5의 동일 항목을 갱신한다.
+
+| 항목 | 판정 | 증거 |
+|---|---|---|
+| Backend / Worker | PASS | Gradle --rerun-tasks와 MySQL 8.4·Docker 플래그로 217 + 16건, 오류·실패·skip 0. 운영 이미지 선택 변경 후 prod Worker 16건도 재실행했다. |
+| Playwright 전체 | PASS | 두 테스트 디렉터리에서 기본 27, Worker 중단 1, 직접 실행 337, 대기열 13, 합계 378건. skip·실패·flaky 0. 세션, 사용자 간 접근, 관리자, 개인 문제, XP, 재시도·소유자·취소를 포함한다. qa에서만 API 제한 배수 50을 사용했다. |
+| DB 통합 | PASS | MySQL Connector/J 9.7.0, Flyway MySQL 12.4.0, caching_sha2_password, sslMode=REQUIRED. 8.4의 신규 V1~V5 적용과 SQL·인덱스, 트랜잭션·잠금, 획득 경쟁·만료 lease·복구·경험치 테스트 및 8.0 덤프의 8.4 재기동을 확인했다. |
+| 빌드·HTTPS | PASS | npm build, API·웹·Worker·DB·릴레이·4개 채점 이미지 빌드. 임시 Compose에서 핵심 서비스 4개 healthy, 로그인, 내부 readiness 외부 404, Origin 없는 POST 403. 자체 서명 리허설이어서 CA 신뢰는 제외한다. |
+| 암호화 복원 | PASS | 최종 0.516초 백업, 1.266초 복원. 암호문 헤더와 원문 이메일·DDL 미포함 확인. 16개 테이블별 행 수와 CHECKSUM TABLE EXTENDED 일치. 사용자 1, 문제 5, 테스트 15, 제출 1, XP 1, judge_jobs 1, Flyway 5. |
+| 실패 주입 | PASS | 다른 개인키, 절단된 파일, 파일 누락, /dev/full 쓰기 ENOSPC, 복원 SQL 오류가 모두 실패했다. 잘못된 복호화 입력은 SQL 출력 0바이트. 실제 디스크 전체 고갈은 시도하지 않았다. |
+| 복구 후 서비스 | PASS | 신규 로그인, Python·JS·Java·C·C++ 모두 ACCEPTED. 원본 포함 제출·작업 각 6건, 경험치 1행 총 10점. Worker가 새 운영 태그를 사용했다. |
+| 앱 롤백 | PASS | 정상 운영 이미지 → 별도 실패 이미지에서 unhealthy 확인 → 이전 이미지 재시작과 로그인. 16개 테이블의 건수·체크섬 보존. DB 역마이그레이션은 NOT RUN. |
+| 분리 통신 | 부분 PASS | 두 Compose config 검증. 로컬 내부 브리지의 합성 echo 서비스로 19125·19126 양방향 TLS 성공, CA가 같아도 SAN이 다른 인증서 거부. 두 실제 호스트에서의 채점은 NOT RUN. |
+| 취약점 | 공개 차단 | MySQL 2/199 → 0/0. 최종 GCC 이미지 1/86이 남았다. [이미지 분석](SECURITY.md)과 [상세 목록](qa/STEP5_2_CVE.csv) 참조. |
+| 추가 검증 | NOT RUN | Linux run.sh 전 과정, 장기 부하, 실호스트 네트워크·IAM·보안 프로필·AWS 비용. 단일 호스트의 Compose와 공통 age 모듈은 실행했다. |
+
+100회 단순 조회를 한 번의 mysql 세션으로 측정한 경과 시간은 8.0에서 0.391초, 8.4에서 0.281초였다. Docker 메모리 표본은 각각 435.2와 464 MiB였다. Python 정답 처리 시간은 각각 3.56초였다. 다른 테스트와 겹친 단일 표본이고 8.4에서 추가 언어 채점 후 메모리를 읽었다. 처리량 개선이나 장기 안정성의 근거로 사용하지 않는다. STEP 3 큐·잠금·heartbeat·회복·XP 알고리즘은 유지했다. 이미지 교체 영향은 실제 제출과 경합·복구 회귀로 확인했다.

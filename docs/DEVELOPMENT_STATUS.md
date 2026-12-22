@@ -60,3 +60,21 @@ JPA 연결 반환, 복구 잠금 순서와 XP 교착 재시도를 수정했다. 
 - 랭킹은 문제 목록의 레이아웃과 보라색 디자인 토큰을 사용한다. 주간 선택은 period=weekly로 유지하며 상위 세 명과 본인 행을 구분한다. 동점 순위 정책은 유지한다.
 - 랭킹 응답의 isMe와 제출 응답의 rewardReason이 추가됐다. 기존 reward와 집계·지급 SQL은 유지한다. 변경된 서버를 재기동해야 새 필드를 사용할 수 있다. 로그인 복귀는 서비스 내부 경로만 허용한다.
 - 격리 MySQL을 사용한 백엔드 192건, 실제 서버 Playwright 78건, UI 회귀 14건 통과. 다섯 화면 너비의 검증 범위와 기존 정적 검사 오류는 [QA 기록](QA_REPORT.md)을 참고한다.
+
+
+## STEP 5 운영 준비 · 2026-12-22
+
+[배포 패키지](DEPLOYMENT.md), [보안 판정](SECURITY.md), [운영 절차](OPERATIONS.md), [검증 결과](QA_REPORT.md)를 추가했다. 개발 DB, V1~V5, 작업 상태 전이, lease, XP 규칙과 기존 테스트를 유지했다. 신뢰된 로컬 리허설만 허용하며 AWS 공개 배포는 차단한다.
+
+변경 범위는 backend의 운영 프로필·기동 검증·헤더·지표·AI 전송 제한과 로그·Worker 키 검증·Tomcat 버전·GeminiBudgetTest, frontend의 Vite 설정과 npm 의존성, 루트 .dockerignore, ops의 빌드·프록시·Compose·검증·운영 도구 및 관련 문서다.
+
+권장 커밋 메시지로 `feat(ops): harden production profile and add isolated deployment and recovery checks`를 제안한다.
+
+
+## STEP 5-2 · 2026-12-22
+
+**신뢰된 운영자만 사용하는 격리 리허설은 조건부 가능하다. 외부 비공개 사용자와 공개 서비스는 NO-GO다.** MySQL 8.4.13 비루트 파생 이미지와 별도 볼륨, 실제 age 복원 및 앱 롤백, 운영용 최소 채점 이미지, 사설 mTLS 릴레이를 추가했다. [QA](QA_REPORT.md), [보안](SECURITY.md), [운영](OPERATIONS.md), [배포 전 게이트](DEPLOYMENT.md)를 참조한다.
+
+변경 범위는 backend의 MySQL 테스트 선택과 DockerRunner 운영 태그, frontend/ops-headless.mjs, ops의 이미지·호스트 설정과 검증 도구, 기존 운영 문서 5개와 CVE 부록이다. 기존 36개 파일을 보존했다. 개발 DB 업그레이드, AWS 생성, 원격 배포, 자동 커밋과 푸시는 수행하지 않았다.
+
+권장 메시지 `feat(ops): verify MySQL 8.4 recovery and rollback, isolate judge images and prepare mTLS hosts`
