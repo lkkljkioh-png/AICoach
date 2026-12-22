@@ -1,6 +1,7 @@
 # Requires PowerShell 7.4+. Save in backend/ and run with pwsh -NoProfile -File.
 # Only disposable loopback MySQL containers are used. No development DB or cloud keys.
-param([switch]$IncludeXp, [switch]$ProblemJobs)
+param([switch]$IncludeXp, [switch]$ProblemJobs,
+      [ValidateSet('core','learning','personal-problem','user-data')] [string]$Regression)
 $ErrorActionPreference = 'Stop'
 $backend = $PSScriptRoot
 $frontend = (Resolve-Path "$backend/../frontend").Path
@@ -97,7 +98,7 @@ function Run-Phase([string]$name, [bool]$queue, [int]$slots, [string[]]$spec, [i
             '--spring.flyway.locations=classpath:db/migration,classpath:db/judge-queue',
             '--spring.flyway.enabled=true','--spring.jpa.hibernate.ddl-auto=validate',
             '--aicoach.security.allowed-origins=http://localhost:5173',
-            '--aicoach.security.require-origin=false',
+            '--aicoach.security.require-origin=true',
             "--aicoach.judge.max-concurrent=$slots",
             '--aicoach.queue.capacity=30','--aicoach.queue.per-owner=6'
         ) $backend $apiEnv
@@ -123,7 +124,7 @@ function Run-Phase([string]$name, [bool]$queue, [int]$slots, [string[]]$spec, [i
             PLAYWRIGHT_JSON_OUTPUT_FILE=(Join-Path $phaseReport 'results.json')
         }
         $browser = Start-CleanProcess $node (@(
-            'node_modules/@playwright/test/cli.js','test','-c','playwright.qa.config.mjs',
+            'node_modules/@playwright/test/cli.js','test','-c','playwright.strict.config.mjs',
             '--trace=off','--reporter=list,json','--timeout=120000','--workers=1',
             "--repeat-each=$repeat","--output=$phaseReport/artifacts"
         ) + $spec) $frontend $testEnv
@@ -141,6 +142,11 @@ function Run-Phase([string]$name, [bool]$queue, [int]$slots, [string[]]$spec, [i
 }
 # Fresh API and database per group preserve production signup rate limits.
 # Line selectors match the supplied judge-ui.spec.mjs listing; verify counts below.
+if ($Regression) {
+    $counts = @{core=44; learning=33; 'personal-problem'=42; 'user-data'=52}
+    Run-Phase $Regression $false 3 @("$Regression.spec.mjs") 1 $counts[$Regression]
+    return
+}
 if ($ProblemJobs) {
     Run-Phase 'problem-jobs' $true 1 @('problem-jobs.spec.mjs') 1 2
     return

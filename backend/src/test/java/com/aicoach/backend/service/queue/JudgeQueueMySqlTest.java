@@ -69,6 +69,8 @@ class JudgeQueueMySqlTest extends IsolatedMySql {
             assertEquals(409, assertThrows(ResponseStatusException.class, () ->
                     queue.enqueue(owner, 1L, "same", 1, "Python", "print(2)", "DIRECT", true)).getStatusCode().value());
             db.update("UPDATE problem_test_cases SET test_input='2',expected_output='2' WHERE problem_id=1");
+            assertNull(queue.claim(() -> false));
+            assertEquals(0, db.queryForObject("SELECT attempts FROM judge_jobs WHERE id=?", Integer.class, id));
             var claims = race(queue::claim).stream().filter(Objects::nonNull).toList();
             assertEquals(1, claims.size());
             var first = claims.getFirst();
@@ -136,6 +138,62 @@ class JudgeQueueMySqlTest extends IsolatedMySql {
             }
             assertEquals(Set.of("PAID", "ALREADY_EARNED"), new HashSet<>(reasons));
             assertEquals(10, db.queryForObject("SELECT SUM(xp) FROM experience WHERE user_id=2", Integer.class));
+
+            // Simulate one MySQL deadlock after the submission insert. The first
+            // transaction must roll back, and the same lease must commit exactly once.
+            db.update("INSERT INTO users(id,created_at,email,nickname,password_hash) VALUES(3,NOW(),'retry@example.invalid','retry','x')");
+            db.execute("CREATE TABLE retry_counter (n INT) ENGINE=MEMORY");
+            db.update("INSERT INTO retry_counter VALUES (0)");
+            db.execute("""
+                    CREATE TRIGGER one_deadlock BEFORE INSERT ON experience FOR EACH ROW
+                    BEGIN
+                        UPDATE retry_counter SET n=n+1;
+                        IF (SELECT n FROM retry_counter)=1 THEN
+                            SIGNAL SQLSTATE '40001' SET MYSQL_ERRNO=1213, MESSAGE_TEXT='QA deadlock';
+                        END IF;
+                    END
+                    """);
+            var retryTicket = queue.enqueue("u:3",3L,"retry",1,"Python","print(2)","DIRECT",true);
+            queue.finish(queue.claim(),accepted);
+            db.execute("DROP TRIGGER one_deadlock");
+            assertEquals("COMPLETED",queue.get("u:3",retryTicket.jobId()).jobStatus());
+            assertEquals(2,db.queryForObject("SELECT n FROM retry_counter",Integer.class));
+            assertEquals(1,db.queryForObject("SELECT COUNT(*) FROM submissions WHERE user_id=3",Integer.class));
+            assertEquals(10,db.queryForObject("SELECT SUM(xp) FROM experience WHERE user_id=3",Integer.class));
+
+            // A cancelled lease must never produce a late submission.
+            for (boolean expired : List.of(false, true)) {
+                int baseline = db.queryForObject("SELECT COUNT(*) FROM submissions WHERE user_id=1 AND problem_id=1", Integer.class);
+                String key = expired ? "cancel-reclaim" : "cancel-finish";
+                String jobId = queue.enqueue(owner,1L,key,1,"Python","print(2)","DIRECT",true).jobId();
+                var lease = queue.claim();
+                assertEquals(jobId, lease.id());
+                if (expired) {
+                    db.update("UPDATE judge_jobs SET lease_until=UTC_TIMESTAMP(6) WHERE id=?", jobId);
+                    queue.recover();
+                    db.update("UPDATE judge_jobs SET ready_at=UTC_TIMESTAMP(6) WHERE id=?", jobId);
+                }
+                var turn = new java.util.concurrent.atomic.AtomicInteger();
+                var acquired = race(() -> {
+                    if (turn.getAndIncrement()==0) {
+                        queue.cancel(owner,jobId);
+                    } else if (expired) {
+                        return queue.claim();
+                    } else {
+                        queue.finish(lease,accepted);
+                    }
+                    return (JudgeQueue.Lease) null;
+                });
+                assertTrue(acquired.stream().filter(Objects::nonNull).count() <= 1);
+                acquired.stream().filter(Objects::nonNull).forEach(job -> queue.finish(job,accepted));
+                queue.finish(lease,accepted);
+                String state = queue.get(owner,jobId).jobStatus();
+                assertTrue(state.equals("CANCELLED") || (!expired && state.equals("COMPLETED")));
+                assertEquals(baseline + (state.equals("COMPLETED") ? 1 : 0), db.queryForObject(
+                        "SELECT COUNT(*) FROM submissions WHERE user_id=1 AND problem_id=1", Integer.class));
+                assertEquals(10,db.queryForObject(
+                        "SELECT SUM(xp) FROM experience WHERE user_id=1 AND problem_id=1",Integer.class));
+            }
         }
     }
 

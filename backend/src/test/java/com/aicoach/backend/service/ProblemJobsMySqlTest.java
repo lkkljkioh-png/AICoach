@@ -96,6 +96,46 @@ class ProblemJobsMySqlTest extends IsolatedMySql {
         }
     }
 
+    @Test void twoMockRequestsInFlightLeaveOtherGeneratorsQueued() throws Exception {
+        var entered = new CountDownLatch(2);
+        var release = new CountDownLatch(1);
+        var finished = new CountDownLatch(4);
+        String body = json.writeValueAsString(Map.of("steps",List.of(Map.of("type","model_output","content",
+                List.of(Map.of("type","text","text",json.writeValueAsString(problem)))))));
+        server.expect(org.springframework.test.web.client.ExpectedCount.times(6), anything()).andRespond(r -> {
+            entered.countDown();
+            try {
+                assertTrue(release.await(15,TimeUnit.SECONDS));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(e);
+            }
+            return withSuccess(body,MediaType.APPLICATION_JSON).createResponse(r);
+        });
+        for (int i=2;i<=7;i++) jobs.enqueue(i,false,"parallel","GENERATE",request,input);
+        try (var pool=Executors.newFixedThreadPool(6)) {
+            var futures=new ArrayList<Future<?>>();
+            for (int i=0;i<6;i++) futures.add(pool.submit(() -> {
+                jobs.generateNext();
+                finished.countDown();
+            }));
+            try {
+                assertTrue(entered.await(10,TimeUnit.SECONDS));
+                assertTrue(finished.await(10,TimeUnit.SECONDS));
+                assertEquals(2,db.queryForObject("SELECT COUNT(*) FROM problem_jobs WHERE state='GENERATING'",Integer.class));
+                assertEquals(4,db.queryForObject("SELECT COUNT(*) FROM problem_jobs WHERE state='QUEUED'",Integer.class));
+            } finally {
+                release.countDown();
+            }
+            for (var future:futures) future.get(15,TimeUnit.SECONDS);
+        }
+        for (int i=0;i<4;i++) jobs.generateNext();
+        server.verify();
+        assertEquals(6,db.queryForObject("SELECT COUNT(*) FROM problem_jobs WHERE state='WAITING' AND lease_token IS NULL",Integer.class));
+        assertNull(jobs.claim(false, () -> false));
+        assertEquals(6,db.queryForObject("SELECT COUNT(*) FROM problem_jobs WHERE state='WAITING' AND attempts=0",Integer.class));
+    }
+
     @Test void generatedPersonalAndAdminWithRestartAndReplay() throws Exception {
         mockSuccess();
         mockSuccess();
