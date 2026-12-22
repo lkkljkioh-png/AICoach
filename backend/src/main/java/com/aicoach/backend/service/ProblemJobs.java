@@ -133,6 +133,10 @@ public class ProblemJobs {
     }
 
     public Lease claim(boolean generation) {
+        return claim(generation, () -> true);
+    }
+
+    public Lease claim(boolean generation, java.util.function.BooleanSupplier live) {
         return tx.execute(status -> {
             lock(generation ? "generate" : "validate");
             String running = generation ? "GENERATING" : "VALIDATING";
@@ -145,7 +149,7 @@ public class ProblemJobs {
                     """, (rs,n) -> new Lease(rs.getString(1), UUID.randomUUID().toString(), rs.getLong(2),
                     rs.getString(3), rs.getInt(4), json.readValue(rs.getString(5), Payload.class)),
                     generation ? "QUEUED" : "WAITING");
-            if (jobs.isEmpty()) return null;
+            if (jobs.isEmpty() || !live.getAsBoolean()) return null;
             var job = jobs.getFirst();
             db.update("""
                     UPDATE problem_jobs SET state=?,attempts=attempts+1,lease_token=?,

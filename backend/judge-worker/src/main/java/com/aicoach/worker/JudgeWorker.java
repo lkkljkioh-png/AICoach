@@ -52,7 +52,7 @@ public final class JudgeWorker {
             int delay = 350;
             try (var socket = new Socket()) {
                 socket.connect(LocalProtocol.address(apiPort), 1000);
-                socket.setSoTimeout(5000);
+                socket.setSoTimeout(LocalProtocol.PULL_TIMEOUT_MS);
                 if (protocol.pull(socket, this::execute)) delay = 10;
             } catch (IOException | IllegalArgumentException unavailable) {
                 delay = 1000;

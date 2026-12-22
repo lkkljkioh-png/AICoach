@@ -109,13 +109,18 @@ public class WorkerPullServer implements SmartLifecycle {
     private static final class LostLease extends RuntimeException {}
 
     private void serve(Socket socket) throws IOException {
+        // A connection-pool wait can outlive the authenticated pull. Leave time
+        // for the claim commit and first frame before the worker stops reading.
+        long started = System.nanoTime();
+        java.util.function.BooleanSupplier live = () ->
+                System.nanoTime() - started < TimeUnit.MILLISECONDS.toNanos(LocalProtocol.PULL_TIMEOUT_MS - 500);
         // Under contention give validation one turn after three ordinary jobs.
         // A single test per pull lets even a single-slot worker yield between cases.
         try (var permit = capacity.acquire()) {
             boolean priority = turns.get() >= 3;
-            var check = priority ? problems.claim(false) : null;
-            var job = check == null ? queue.claim() : null;
-            if (job == null && !priority) check = problems.claim(false);
+            var check = priority ? problems.claim(false, live) : null;
+            var job = check == null && live.getAsBoolean() ? queue.claim(live) : null;
+            if (job == null && !priority && live.getAsBoolean()) check = problems.claim(false, live);
             if (check != null) {
                 turns.set(0);
                 try {

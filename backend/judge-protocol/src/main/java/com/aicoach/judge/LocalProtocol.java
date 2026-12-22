@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 
 /** Authenticated loopback frames. A pull connection may carry several test cases. */
 public final class LocalProtocol {
+    public static final int PULL_TIMEOUT_MS = 5000;
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final ScheduledThreadPoolExecutor TIMER =
             new ScheduledThreadPoolExecutor(1, Thread.ofPlatform().daemon().factory());

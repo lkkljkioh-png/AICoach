@@ -7,6 +7,7 @@ import com.aicoach.backend.service.JudgeService.Snapshot;
 import com.aicoach.backend.service.ProblemService;
 import com.aicoach.backend.service.SubmissionService;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.dao.CannotAcquireLockException;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -145,6 +146,10 @@ public class JudgeQueue {
     }
 
     Lease claim() {
+        return claim(() -> true);
+    }
+
+    Lease claim(java.util.function.BooleanSupplier live) {
         return tx.execute(status -> {
             var jobs = db.query("""
                     SELECT id,user_id,problem_id,learning_mode,snapshot FROM judge_jobs
@@ -153,7 +158,7 @@ public class JudgeQueue {
                     """, (rs, row) -> new Lease(rs.getString(1), UUID.randomUUID().toString(),
                     rs.getObject(2, Long.class), rs.getLong(3), rs.getString(4),
                     json.readValue(rs.getString(5), Snapshot.class)));
-            if (jobs.isEmpty()) return null;
+            if (jobs.isEmpty() || !live.getAsBoolean()) return null;
             Lease job = jobs.getFirst();
             db.update("""
                     UPDATE judge_jobs SET state='RUNNING', lease_token=?,
@@ -171,6 +176,20 @@ public class JudgeQueue {
     }
 
     void finish(Lease job, JudgeResult result) {
+        // Concurrent first awards may deadlock in INSERT ... SELECT on experience.
+        // Retry only a MySQL deadlock victim, never run user code again for this retry.
+        for (int attempt = 1; ; attempt++) {
+            try {
+                persistResult(job, result);
+                return;
+            } catch (CannotAcquireLockException ex) {
+                if (attempt >= 3 || !(ex.getMostSpecificCause() instanceof java.sql.SQLException sql)
+                        || sql.getErrorCode() != 1213) throw ex;
+            }
+        }
+    }
+
+    private void persistResult(Lease job, JudgeResult result) {
         tx.executeWithoutResult(status -> {
             if (db.queryForList("SELECT id FROM judge_jobs " + VALID + " FOR UPDATE",
                     String.class, job.id(), job.token()).isEmpty()) return;
@@ -202,15 +221,26 @@ public class JudgeQueue {
     }
 
     void recover() {
-        db.update("UPDATE judge_jobs SET state='TIMEOUT'," + RELEASE
-                + " WHERE state IN ('RUNNING','QUEUED') AND deadline<=UTC_TIMESTAMP(6)");
-        db.update("UPDATE judge_jobs SET state='FAILED'," + RELEASE
-                + " WHERE state='RUNNING' AND lease_until<=UTC_TIMESTAMP(6) AND attempts>=?", settings.attempts());
+        // Avoid locking the recovery index before the primary row (opposite of finish).
+        db.queryForList("""
+                SELECT id FROM judge_jobs
+                WHERE (state IN ('RUNNING','QUEUED') AND deadline<=UTC_TIMESTAMP(6))
+                   OR (state='RUNNING' AND lease_until<=UTC_TIMESTAMP(6))
+                """, String.class).forEach(this::recoverOne);
+    }
+
+    private void recoverOne(String id) {
+        // Recheck after concurrent completion, cancellation or lease renewal.
+        if (db.update("UPDATE judge_jobs SET state='TIMEOUT'," + RELEASE
+                + " WHERE id=? AND state IN ('RUNNING','QUEUED') AND deadline<=UTC_TIMESTAMP(6)", id)>0) return;
+        if (db.update("UPDATE judge_jobs SET state='FAILED'," + RELEASE
+                + " WHERE id=? AND state='RUNNING' AND lease_until<=UTC_TIMESTAMP(6) AND attempts>=?",
+                id, settings.attempts())>0) return;
         db.update("""
                 UPDATE judge_jobs SET state='QUEUED',lease_until=NULL,lease_token=NULL,
                     ready_at=TIMESTAMPADD(SECOND,1,UTC_TIMESTAMP(6))
-                WHERE state='RUNNING' AND lease_until<=UTC_TIMESTAMP(6) AND attempts<?
-                """, settings.attempts());
+                WHERE id=? AND state='RUNNING' AND lease_until<=UTC_TIMESTAMP(6) AND attempts<?
+                """, id, settings.attempts());
     }
 
     void purge() {
